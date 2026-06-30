@@ -475,7 +475,9 @@ function makeGasGiant(
   const rr = config.radiusRanges.gasGiant;
   const dr = config.densityRanges.gasGiant;
   const radius = rsig(rng.float(rr.min, rr.max));
-  const mass = massFromRadiusDensity(radius, rng.float(dr.min, dr.max));
+  const density = rng.float(dr.min, dr.max);
+  const mass = massFromRadiusDensity(radius, density);
+  const type = classifyStructural(radius, density, config.planetClass);
   const orbitPeriod = Math.max(
     1,
     Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -490,15 +492,15 @@ function makeGasGiant(
 
   return {
     id,
-    name: generateName(rng, ObjectType.GasGiant, index),
-    type: ObjectType.GasGiant,
+    name: generateName(rng, type, index),
+    type,
     orbitRadius: r2(orbitAU),
     orbitPeriod,
     eccentricity,
     radius,
     mass,
     settlementCap: settlementCap(
-      ObjectType.GasGiant,
+      type,
       radius,
       config,
       0,
@@ -506,7 +508,7 @@ function makeGasGiant(
     ),
     deposits: generateDeposits(
       rng,
-      ObjectType.GasGiant,
+      type,
       config,
       orbitAU,
       frostLineAU,
@@ -557,7 +559,9 @@ function makeIceGiant(
   const rr = config.radiusRanges.iceGiant;
   const dr = config.densityRanges.iceGiant;
   const radius = rsig(rng.float(rr.min, rr.max));
-  const mass = massFromRadiusDensity(radius, rng.float(dr.min, dr.max));
+  const density = rng.float(dr.min, dr.max);
+  const mass = massFromRadiusDensity(radius, density);
+  const type = classifyStructural(radius, density, config.planetClass);
   const orbitPeriod = Math.max(
     1,
     Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -572,15 +576,15 @@ function makeIceGiant(
 
   return {
     id,
-    name: generateName(rng, ObjectType.IceGiant, index),
-    type: ObjectType.IceGiant,
+    name: generateName(rng, type, index),
+    type,
     orbitRadius: r2(orbitAU),
     orbitPeriod,
     eccentricity,
     radius,
     mass,
     settlementCap: settlementCap(
-      ObjectType.IceGiant,
+      type,
       radius,
       config,
       0,
@@ -588,7 +592,7 @@ function makeIceGiant(
     ),
     deposits: generateDeposits(
       rng,
-      ObjectType.IceGiant,
+      type,
       config,
       orbitAU,
       frostLineAU,

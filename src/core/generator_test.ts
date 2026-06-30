@@ -69,6 +69,7 @@ Deno.test("RNG: different seeds produce different sequences", () => {
 });
 
 import { DEFAULT_CONFIG } from "./config.ts";
+import { classifyStructural } from "./classify.ts";
 import {
   type CelestialObject,
   MigrationArchetype,
@@ -1017,6 +1018,19 @@ Deno.test("makeTerrestrial: hot/close orbits skew rocky, cold orbits produce sub
     coldSubNep / N > 0.6,
     `expected >60% sub-Neptune when cold, got ${coldSubNep}/${N}`,
   );
+});
+
+Deno.test("giant labels are consistent with their physics", () => {
+  const sys = generateSolarSystem({ seed: 99 });
+  for (const o of sys.objects) {
+    if (o.type === ObjectType.GasGiant || o.type === ObjectType.IceGiant) {
+      const rho = o.mass / o.radius ** 3;
+      assertEquals(
+        o.type,
+        classifyStructural(o.radius, rho, DEFAULT_CONFIG.planetClass),
+      );
+    }
+  }
 });
 
 Deno.test("makeTerrestrial: mass equals density × radius³", () => {
