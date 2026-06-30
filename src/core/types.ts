@@ -198,7 +198,6 @@ export interface GeneratorConfig {
     moon: { min: number; max: number };
     asteroid: { min: number; max: number };
     dwarfPlanet: { min: number; max: number };
-    superEarth: { min: number; max: number };
     comet: { min: number; max: number };
   };
   /** Per-type density relative to Earth (ρ⊕ = 1); mass = density × radius³ */
@@ -209,7 +208,6 @@ export interface GeneratorConfig {
     moon: { min: number; max: number };
     asteroid: { min: number; max: number };
     dwarfPlanet: { min: number; max: number };
-    superEarth: { min: number; max: number };
     comet: { min: number; max: number };
   };
   /** Default eccentricity range per object type; overridden by slot.eccentricityRange */

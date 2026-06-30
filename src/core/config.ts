@@ -133,9 +133,6 @@ export const RADIUS_RANGES: GeneratorConfig["radiusRanges"] = {
   rockyPlanet: { min: 0.38, max: 1.0 }, // Mercury (0.38) → Earth (1.0)
   gasGiant: { min: 8, max: 13 }, // Saturn (9.1) / Jupiter (11.2), allow puffy → 13
   iceGiant: { min: 3.8, max: 4.2 }, // Neptune (3.9) / Uranus (4.0)
-  // NOT read by generation — terrestrials draw radius from envelopeModel instead.
-  // Kept to preserve the GeneratorConfig shape and as a classification reference.
-  superEarth: { min: 1.0, max: 2.0 }, // Earth → ~2 R⊕ (above this → mini-Neptune)
   dwarfPlanet: { min: 0.07, max: 0.19 }, // Ceres (0.073) → Pluto (0.186)
   moon: { min: 0.05, max: 0.42 }, // small captured rock → Ganymede (0.41)
   asteroid: { min: 0.001, max: 0.045 }, // ~6 km boulder → Vesta (0.041)
@@ -152,9 +149,6 @@ export const DENSITY_RANGES: GeneratorConfig["densityRanges"] = {
   moon: { min: 0.35, max: 0.64 }, // Ganymede (1.94) → Io (3.53)
   asteroid: { min: 0.24, max: 0.63 }, // rubble pile (1.3) → Vesta (3.46)
   dwarfPlanet: { min: 0.34, max: 0.45 }, // Pluto (1.85) → Eris (2.5)
-  // NOT read by generation — terrestrials draw density from envelopeModel instead.
-  // Kept to preserve the GeneratorConfig shape and as a classification reference.
-  superEarth: { min: 0.9, max: 1.2 }, // rocky, slightly denser than Earth
   comet: { min: 0.05, max: 0.11 }, // porous ice (0.3 → 0.6 g/cc)
 };
 
