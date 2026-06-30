@@ -105,12 +105,28 @@ const ROUTE_ROLE_NAME = {
 const TYPE_HEX = {
   star: "#fff5b0",
   rockyPlanet: "#c1693a",
+  superEarth: "#b07a52",
+  subNeptune: "#7fb7c4",
   gasGiant: "#d4874e",
   iceGiant: "#6ab0d4",
   dwarfPlanet: "#7090b0",
   asteroid: "#555555",
   moon: "#aaaaaa",
   comet: "#88aacc",
+};
+
+// Human-readable structural type labels (obj.type is a camelCase enum value).
+const TYPE_LABELS = {
+  star: "Star",
+  rockyPlanet: "Rocky planet",
+  superEarth: "Super-Earth",
+  subNeptune: "Sub-Neptune",
+  gasGiant: "Gas giant",
+  iceGiant: "Ice giant",
+  dwarfPlanet: "Dwarf planet",
+  asteroid: "Asteroid",
+  moon: "Moon",
+  comet: "Comet",
 };
 
 const SPECTRAL_STAR_COLOR = {
@@ -346,6 +362,9 @@ function showDetail(obj) {
   const fmt3 = (n) => (n == null ? "—" : Number(n).toPrecision(3));
   const fmtDensity = (m, r) =>
     (m == null || !r) ? "—" : ((m / r ** 3) * EARTH_DENSITY_GCC).toPrecision(3);
+  const fmtClimate = (c) =>
+    c == null || c === "none" ? "—" : c.charAt(0).toUpperCase() + c.slice(1);
+  const fmtTemp = (k) => (k == null ? "—" : `${Math.round(k)} K`);
 
   const fields = obj.type === "star"
     ? [
@@ -356,13 +375,15 @@ function showDetail(obj) {
       ["Radius", `${obj.data.radius?.toFixed(2) ?? "—"} R☉`],
     ]
     : [
-      ["Type", obj.type],
+      ["Type", TYPE_LABELS[obj.type] ?? obj.type],
       ["Radius", `${fmt3(obj.data.radius)} R⊕`],
       ["Mass", `${fmt3(obj.data.mass)} M⊕`],
       ["Density", `${fmtDensity(obj.data.mass, obj.data.radius)} g/cm³`],
       ["Orbit radius", `${obj.data.orbitRadius?.toFixed(3) ?? "—"} AU`],
       ["Orbit period", `${obj.data.orbitPeriod?.toFixed(1) ?? "—"} days`],
       ["Eccentricity", obj.data.eccentricity?.toFixed(3) ?? "—"],
+      ["Climate", fmtClimate(obj.data.climateClass)],
+      ["Equilibrium temp", fmtTemp(obj.data.equilibriumTempK)],
       ["Settlement cap", obj.data.settlementCap ?? "—"],
       ["Rotation", `${obj.data.rotationPeriodDays?.toFixed(2) ?? "—"} days`],
       ["Tidal lock", obj.data.tidallyLocked ? "Yes" : "No"],
