@@ -173,8 +173,10 @@ export const PLANET_CLASS: GeneratorConfig["planetClass"] = {
 export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
   floor: 0.05,
   ceil: 0.9,
-  tMidK: 900,
-  tWidthK: 250,
+  // tMidK/tWidthK calibrated so that 0.1 AU (≈806 K) gives >90% stripped-rocky
+  // and 5 AU (≈114 K) gives >80% enveloped sub-Neptune.
+  tMidK: 400,
+  tWidthK: 120,
   rocky: {
     radius: { min: 0.38, max: 1.9 },
     density: { min: 0.71, max: 1.1 },

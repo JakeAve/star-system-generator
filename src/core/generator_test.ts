@@ -321,7 +321,12 @@ Deno.test("generateDeposits: waterBonus increases water occurrence", () => {
   );
 });
 
-import { allObjects, generateSolarSystem, knownObjects } from "./generator.ts";
+import {
+  allObjects,
+  generateSolarSystem,
+  knownObjects,
+  makeTerrestrial,
+} from "./generator.ts";
 import { ClimateClass } from "./types.ts";
 
 Deno.test("generateSolarSystem: same seed produces identical output", () => {
@@ -983,4 +988,56 @@ Deno.test("generator: every non-star body has climate fields", () => {
       );
     }
   }
+});
+
+// ── makeTerrestrial tests ─────────────────────────────────────────────────────
+
+Deno.test("makeTerrestrial: hot/close orbits skew rocky, cold orbits produce sub-Neptunes", () => {
+  const cfg = DEFAULT_CONFIG;
+  const id = () => "x";
+  let hotRockyish = 0, coldSubNep = 0;
+  const N = 400;
+  for (let i = 0; i < N; i++) {
+    const rng = new RNG(1000 + i);
+    // hot: 0.1 AU around a Sun-like star
+    const hot = makeTerrestrial(rng, id, 0.1, 0, 0.02, 0, 0, cfg, 2.7, 1, 1);
+    if (
+      hot.type === ObjectType.RockyPlanet || hot.type === ObjectType.SuperEarth
+    ) hotRockyish++;
+    // cold: 5 AU
+    const cold = makeTerrestrial(rng, id, 5, 0, 0.02, 0, 0, cfg, 2.7, 1, 1);
+    if (cold.type === ObjectType.SubNeptune) coldSubNep++;
+  }
+  // photoevaporation: close-in mostly stripped to rocky; far-out mostly enveloped
+  assert(
+    hotRockyish / N > 0.8,
+    `expected >80% rocky when hot, got ${hotRockyish}/${N}`,
+  );
+  assert(
+    coldSubNep / N > 0.6,
+    `expected >60% sub-Neptune when cold, got ${coldSubNep}/${N}`,
+  );
+});
+
+Deno.test("makeTerrestrial: mass equals density × radius³", () => {
+  const rng = new RNG(7);
+  const b = makeTerrestrial(
+    rng,
+    () => "x",
+    1,
+    0,
+    0.02,
+    0,
+    0,
+    DEFAULT_CONFIG,
+    2.7,
+    1,
+    1,
+  );
+  // recover density from mass/radius³ and confirm it lands in one of the two bands
+  const rho = b.mass / b.radius ** 3;
+  assert(
+    (rho >= 0.1 && rho <= 0.35) || (rho >= 0.71 && rho <= 1.1),
+    `density ${rho} should be in an envelope or rocky band`,
+  );
 });

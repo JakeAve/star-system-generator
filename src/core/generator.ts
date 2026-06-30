@@ -15,7 +15,11 @@ import {
   type SpectralType,
   type Star,
 } from "./types.ts";
-import { climateClassFor, equilibriumTempK } from "./classify.ts";
+import {
+  classifyStructural,
+  climateClassFor,
+  equilibriumTempK,
+} from "./classify.ts";
 import { generateName, resetNameCounter, RNG } from "./rng.ts";
 import { pickArchetypeWeights } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
@@ -357,6 +361,98 @@ function makeRockyPlanet(
     rotationPeriodDays,
     tidallyLocked,
     ...climateAt(orbitAU, starLuminosity, config),
+  };
+}
+
+// ── Terrestrial builder (rocky ↔ sub-Neptune continuum) ───────────────────────
+
+/** Biased draw in [min,max]: bias>1 skews toward min, bias<1 toward max. */
+function biasedFloat(rng: RNG, min: number, max: number, bias: number): number {
+  return min + (max - min) * Math.pow(rng.next(), bias);
+}
+
+export function makeTerrestrial(
+  rng: RNG,
+  nextId: () => string,
+  orbitAU: number,
+  index: number,
+  eccentricity: number,
+  moonCount: number,
+  captureProbability: number,
+  config: GeneratorConfig,
+  frostLineAU: number,
+  starMass: number,
+  luminosity: number,
+): CelestialObject {
+  const id = nextId();
+  const em = config.envelopeModel;
+  const tempK = equilibriumTempK(luminosity, orbitAU, config.climate);
+
+  // Insolation-driven envelope retention: hot/close planets are stripped to
+  // rocky; cool planets keep H/He envelopes (low density → sub-Neptune).
+  const pEnvelope = em.floor +
+    (em.ceil - em.floor) /
+      (1 + Math.exp((tempK - em.tMidK) / em.tWidthK));
+  const enveloped = rng.next() < pEnvelope;
+
+  const band = enveloped ? em.enveloped : em.rocky;
+  const radius = enveloped
+    ? rsig(rng.float(band.radius.min, band.radius.max))
+    : rsig(
+      biasedFloat(rng, band.radius.min, band.radius.max, em.rocky.radiusBias),
+    );
+  const density = rng.float(band.density.min, band.density.max);
+  const mass = massFromRadiusDensity(radius, density);
+
+  const type = classifyStructural(radius, density, config.planetClass);
+  const orbitPeriod = Math.max(
+    1,
+    Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
+  );
+  const tidallyLocked = orbitPeriod < config.tidalLockThresholdDays.planet;
+  const rotationPeriodDays = tidallyLocked ? orbitPeriod : r2(
+    rng.float(
+      config.rotationPeriodDays.rockyPlanet.min,
+      config.rotationPeriodDays.rockyPlanet.max,
+    ),
+  );
+
+  return {
+    id,
+    name: generateName(rng, type, index),
+    type,
+    orbitRadius: r2(orbitAU),
+    orbitPeriod,
+    eccentricity,
+    radius,
+    mass,
+    equilibriumTempK: rsig(tempK),
+    climateClass: climateClassFor(tempK, config.climate),
+    settlementCap: settlementCap(type, radius, config, 0, frostLineAU),
+    deposits: generateDeposits(rng, type, config, orbitAU, frostLineAU),
+    moons: Array.from(
+      { length: moonCount },
+      (_, i) =>
+        makeMoon(
+          rng,
+          nextId,
+          i,
+          id,
+          orbitAU,
+          mass,
+          starMass,
+          config,
+          frostLineAU,
+          captureProbability,
+          luminosity,
+        ),
+    ),
+    knownAtStart: false,
+    orbitalPhase: r2(rng.float(0, 1)),
+    periapsisAngle: r3(rng.float(0, Math.PI * 2)),
+    retrograde: false,
+    rotationPeriodDays,
+    tidallyLocked,
   };
 }
 
