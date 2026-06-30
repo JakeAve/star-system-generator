@@ -1055,3 +1055,24 @@ Deno.test("makeTerrestrial: mass equals density × radius³", () => {
     `density ${rho} should be in an envelope or rocky band`,
   );
 });
+
+Deno.test("distribution: sub-Neptunes exist and the 1.5–2 R⊕ valley is sparse", () => {
+  let rocky15to2 = 0, rocky1to15 = 0, subNep2to3 = 0, subNepTotal = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const o of generateSolarSystem({ seed }).objects) {
+      if (o.type === ObjectType.SubNeptune) {
+        subNepTotal++;
+        if (o.radius >= 2 && o.radius < 3) subNep2to3++;
+      }
+      if (o.radius >= 1 && o.radius < 1.5) rocky1to15++;
+      if (o.radius >= 1.5 && o.radius < 2) rocky15to2++;
+    }
+  }
+  assert(subNepTotal > 100, `expected many sub-Neptunes, got ${subNepTotal}`);
+  assert(subNep2to3 > 50, `expected sub-Neptunes in 2–3 R⊕, got ${subNep2to3}`);
+  // valley: the 1.5–2 band is sparse relative to the 1–1.5 band
+  assert(
+    rocky15to2 < rocky1to15 * 0.6,
+    `valley not sparse: 1.5–2=${rocky15to2} vs 1–1.5=${rocky1to15}`,
+  );
+});

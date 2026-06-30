@@ -267,100 +267,16 @@ export function makeMoon(
     moons: [],
     parentId,
     knownAtStart: false,
-    capturedMoon: captured || undefined,
+    // Only emit the key when true; an explicit `undefined` value would be
+    // dropped by JSON.stringify, breaking round-trip equality (the in-memory
+    // object would carry the key while the parsed copy would not).
+    ...(captured ? { capturedMoon: true } : {}),
     orbitalPhase: r2(rng.float(0, 1)),
     periapsisAngle: r3(rng.float(0, Math.PI * 2)),
     retrograde: captured ? rng.next() < config.capturedMoonRetrograde : false,
     rotationPeriodDays,
     tidallyLocked,
     ...climateAt(parentOrbitAU, starLuminosity, config),
-  };
-}
-
-// ── Rocky planet / super-Earth builder ───────────────────────────────────────
-
-function makeRockyPlanet(
-  rng: RNG,
-  nextId: () => string,
-  orbitAU: number,
-  index: number,
-  eccentricity: number,
-  moonCount: number,
-  captureProbability: number,
-  radiusRange: { min: number; max: number },
-  densityRange: { min: number; max: number },
-  waterBonus: number,
-  config: GeneratorConfig,
-  frostLineAU: number,
-  starMass: number,
-  starLuminosity: number,
-): CelestialObject {
-  const id = nextId();
-  const radius = rsig(rng.float(radiusRange.min, radiusRange.max));
-  const mass = massFromRadiusDensity(
-    radius,
-    rng.float(densityRange.min, densityRange.max),
-  );
-  const orbitPeriod = Math.max(
-    1,
-    Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
-  );
-  const tidallyLocked = orbitPeriod < config.tidalLockThresholdDays.planet;
-  const rotationPeriodDays = tidallyLocked ? orbitPeriod : r2(
-    rng.float(
-      config.rotationPeriodDays.rockyPlanet.min,
-      config.rotationPeriodDays.rockyPlanet.max,
-    ),
-  );
-
-  return {
-    id,
-    name: generateName(rng, ObjectType.RockyPlanet, index),
-    type: ObjectType.RockyPlanet,
-    orbitRadius: r2(orbitAU),
-    orbitPeriod,
-    eccentricity,
-    radius,
-    mass,
-    settlementCap: settlementCap(
-      ObjectType.RockyPlanet,
-      radius,
-      config,
-      0,
-      frostLineAU,
-    ),
-    deposits: generateDeposits(
-      rng,
-      ObjectType.RockyPlanet,
-      config,
-      orbitAU,
-      frostLineAU,
-      waterBonus,
-    ),
-    moons: Array.from(
-      { length: moonCount },
-      (_, i) =>
-        makeMoon(
-          rng,
-          nextId,
-          i,
-          id,
-          orbitAU,
-          mass,
-          starMass,
-          config,
-          frostLineAU,
-          captureProbability,
-          starLuminosity,
-        ),
-    ),
-    knownAtStart: false,
-    orbitalPhase: r2(rng.float(0, 1)),
-    periapsisAngle: r3(rng.float(0, Math.PI * 2)),
-    retrograde: false,
-    rotationPeriodDays,
-    tidallyLocked,
-    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 
@@ -784,10 +700,9 @@ export function generateSolarSystem(
         orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
       }
 
-      const effectiveType =
-        slot.objectType === "superEarth" || slot.objectType === "terrestrial"
-          ? ObjectType.RockyPlanet
-          : slot.objectType;
+      const effectiveType = slot.objectType === "terrestrial"
+        ? ObjectType.RockyPlanet
+        : slot.objectType;
 
       const isKnown = knownRemaining > 0;
       if (isKnown) knownRemaining--;
@@ -821,6 +736,20 @@ export function generateSolarSystem(
           orbitAU,
           asteroidIdx++,
           ecc,
+          cfg,
+          frostLineAU,
+          star.mass,
+          star.luminosity,
+        );
+      } else if (slot.objectType === "terrestrial") {
+        obj = makeTerrestrial(
+          rng,
+          nextId,
+          orbitAU,
+          planetIdx++,
+          ecc,
+          moonCount,
+          captureProb,
           cfg,
           frostLineAU,
           star.mass,
@@ -867,29 +796,7 @@ export function generateSolarSystem(
           star.luminosity,
         );
       } else {
-        // RockyPlanet or superEarth
-        const radiusRange = slot.objectType === "superEarth"
-          ? cfg.radiusRanges.superEarth
-          : cfg.radiusRanges.rockyPlanet;
-        const densityRange = slot.objectType === "superEarth"
-          ? cfg.densityRanges.superEarth
-          : cfg.densityRanges.rockyPlanet;
-        obj = makeRockyPlanet(
-          rng,
-          nextId,
-          orbitAU,
-          planetIdx++,
-          ecc,
-          moonCount,
-          captureProb,
-          radiusRange,
-          densityRange,
-          slot.waterBonus ?? 0,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-        );
+        throw new Error(`Unhandled slot objectType: ${slot.objectType}`);
       }
 
       obj.retrograde = retrograde;

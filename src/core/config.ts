@@ -178,11 +178,13 @@ export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
   tMidK: 400,
   tWidthK: 120,
   rocky: {
-    radius: { min: 0.38, max: 1.9 },
+    radius: { min: 0.38, max: 1.6 },
     density: { min: 0.71, max: 1.1 },
     radiusBias: 1.6,
   },
   enveloped: {
+    // radius.max must stay ≤ planetClass.giantIceMinR (currently both 3.8) or
+    // enveloped bodies would classify as IceGiant instead of SubNeptune.
     radius: { min: 1.8, max: 3.8 },
     density: { min: 0.1, max: 0.35 },
   },
@@ -297,13 +299,13 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
         "Dynamically cold — gas giants stayed outer, inner system undisturbed.",
       slots: [
         {
-          objectType: ObjectType.RockyPlanet,
+          objectType: "terrestrial",
           countRange: { min: 1, max: 4 },
           auRange: { min: 0.15, max: 0.8 },
           moonsRange: { min: 0, max: 2 },
         },
         {
-          objectType: ObjectType.RockyPlanet,
+          objectType: "terrestrial",
           countRange: { min: 1, max: 2 },
           auRange: { min: 0.85, max: 1.25 },
           moonsRange: { min: 0, max: 2 },
@@ -349,7 +351,7 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
         "Warm Jupiter — gas giant stalled mid-system, inner planets scarce.",
       slots: [
         {
-          objectType: ObjectType.RockyPlanet,
+          objectType: "terrestrial",
           countRange: { min: 0, max: 1 },
           auRange: { min: 0.15, max: 0.8 },
           moonsRange: { min: 0, max: 1 },
@@ -444,14 +446,14 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
         "Grand Tack — giant migrated in then reversed, inner worlds water-enriched.",
       slots: [
         {
-          objectType: ObjectType.RockyPlanet,
+          objectType: "terrestrial",
           countRange: { min: 1, max: 4 },
           auRange: { min: 0.15, max: 0.8 },
           moonsRange: { min: 0, max: 2 },
           waterBonus: 0.25,
         },
         {
-          objectType: ObjectType.RockyPlanet,
+          objectType: "terrestrial",
           countRange: { min: 1, max: 2 },
           auRange: { min: 0.85, max: 1.25 },
           moonsRange: { min: 0, max: 2 },
@@ -507,7 +509,7 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       slots: [
         // Resonant spacing: each planet ~1.3–1.6× the previous planet's orbit
         {
-          objectType: "superEarth",
+          objectType: "terrestrial",
           countRange: { min: 4, max: 8 },
           auRange: { min: 0.04, max: 2.0 },
           moonsRange: { min: 0, max: 0 },

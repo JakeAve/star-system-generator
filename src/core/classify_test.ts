@@ -90,3 +90,16 @@ Deno.test("classifyStructural: exact threshold boundaries (giantGasMinR=6.0, gia
     ObjectType.RockyPlanet,
   );
 });
+
+Deno.test("classifyStructural: density threshold at 1.5 R⊕ pins rockyDensityMinRho=0.5", () => {
+  // At exactly rockyDensityMinRho=0.5 boundary with radius 1.5 R⊕ (≥ superEarthMinR 1.25)
+  // density >= 0.5 → SuperEarth; density < 0.5 → SubNeptune
+  assertEquals(
+    classifyStructural(1.5, 0.50, planetClass),
+    ObjectType.SuperEarth,
+  );
+  assertEquals(
+    classifyStructural(1.5, 0.49, planetClass),
+    ObjectType.SubNeptune,
+  );
+});

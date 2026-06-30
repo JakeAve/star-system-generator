@@ -144,7 +144,7 @@ export type EccentricitySpec =
  * spawning `countRange` objects with AU in `auRange * hz`.
  */
 export interface GenerationSlot {
-  objectType: ObjectType | "superEarth" | "terrestrial";
+  objectType: ObjectType | "terrestrial";
   countRange: { min: number; max: number };
   /** AU range as hz multipliers */
   auRange: { min: number; max: number };
