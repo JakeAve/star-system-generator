@@ -2,6 +2,7 @@
 
 import {
   type CelestialObject,
+  ClimateClass,
   type DeepPartial,
   type EccentricitySpec,
   type GeneratorConfig,
@@ -14,6 +15,7 @@ import {
   type SpectralType,
   type Star,
 } from "./types.ts";
+import { climateClassFor, equilibriumTempK } from "./classify.ts";
 import { generateName, resetNameCounter, RNG } from "./rng.ts";
 import { pickArchetypeWeights } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
@@ -167,6 +169,8 @@ function generateStar(
     retrograde: false,
     rotationPeriodDays: 0,
     tidallyLocked: false,
+    equilibriumTempK: 0,
+    climateClass: ClimateClass.None,
     settlementCap: 0,
     deposits: [],
     moons: [],
@@ -187,6 +191,7 @@ export function makeMoon(
   config: GeneratorConfig,
   frostLineAU: number,
   captureProbability: number,
+  starLuminosity: number = 1,
 ): CelestialObject {
   const captured = rng.next() < captureProbability;
   const rr = config.radiusRanges.moon;
@@ -251,6 +256,13 @@ export function makeMoon(
     retrograde: captured ? rng.next() < config.capturedMoonRetrograde : false,
     rotationPeriodDays,
     tidallyLocked,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, parentOrbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, parentOrbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -270,6 +282,7 @@ function makeRockyPlanet(
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
+  starLuminosity: number,
 ): CelestialObject {
   const id = nextId();
   const radius = rsig(rng.float(radiusRange.min, radiusRange.max));
@@ -327,6 +340,7 @@ function makeRockyPlanet(
           config,
           frostLineAU,
           captureProbability,
+          starLuminosity,
         ),
     ),
     knownAtStart: false,
@@ -335,6 +349,13 @@ function makeRockyPlanet(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -351,6 +372,7 @@ function makeGasGiant(
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
+  starLuminosity: number,
 ): CelestialObject {
   const id = nextId();
   const rr = config.radiusRanges.gasGiant;
@@ -406,6 +428,7 @@ function makeGasGiant(
           config,
           frostLineAU,
           captureProbability,
+          starLuminosity,
         ),
     ),
     knownAtStart: false,
@@ -414,6 +437,13 @@ function makeGasGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -430,6 +460,7 @@ function makeIceGiant(
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
+  starLuminosity: number,
 ): CelestialObject {
   const id = nextId();
   const rr = config.radiusRanges.iceGiant;
@@ -485,6 +516,7 @@ function makeIceGiant(
           config,
           frostLineAU,
           captureProbability,
+          starLuminosity,
         ),
     ),
     knownAtStart: false,
@@ -493,6 +525,13 @@ function makeIceGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -508,6 +547,7 @@ function makeAsteroid(
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
+  starLuminosity: number,
 ): CelestialObject {
   const rr = type === ObjectType.DwarfPlanet
     ? config.radiusRanges.dwarfPlanet
@@ -542,6 +582,13 @@ function makeAsteroid(
     retrograde: false,
     rotationPeriodDays: r2(rng.float(rotRange.min, rotRange.max)),
     tidallyLocked: false,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -556,6 +603,7 @@ function makeComet(
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
+  starLuminosity: number,
 ): CelestialObject {
   const rr = config.radiusRanges.comet;
   const dr = config.densityRanges.comet;
@@ -593,6 +641,13 @@ function makeComet(
     retrograde: false,
     rotationPeriodDays: r2(rng.float(rotRange.min, rotRange.max)),
     tidallyLocked: false,
+    equilibriumTempK: r2(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+    ),
+    climateClass: climateClassFor(
+      equilibriumTempK(starLuminosity, orbitAU, config.climate),
+      config.climate,
+    ),
   };
 }
 
@@ -652,9 +707,10 @@ export function generateSolarSystem(
         orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
       }
 
-      const effectiveType = slot.objectType === "superEarth"
-        ? ObjectType.RockyPlanet
-        : slot.objectType;
+      const effectiveType =
+        slot.objectType === "superEarth" || slot.objectType === "terrestrial"
+          ? ObjectType.RockyPlanet
+          : slot.objectType;
 
       const isKnown = knownRemaining > 0;
       if (isKnown) knownRemaining--;
@@ -691,6 +747,7 @@ export function generateSolarSystem(
           cfg,
           frostLineAU,
           star.mass,
+          star.luminosity,
         );
       } else if (effectiveType === ObjectType.GasGiant) {
         obj = makeGasGiant(
@@ -704,6 +761,7 @@ export function generateSolarSystem(
           cfg,
           frostLineAU,
           star.mass,
+          star.luminosity,
         );
       } else if (effectiveType === ObjectType.IceGiant) {
         obj = makeIceGiant(
@@ -717,6 +775,7 @@ export function generateSolarSystem(
           cfg,
           frostLineAU,
           star.mass,
+          star.luminosity,
         );
       } else if (effectiveType === ObjectType.Comet) {
         obj = makeComet(
@@ -728,6 +787,7 @@ export function generateSolarSystem(
           cfg,
           frostLineAU,
           star.mass,
+          star.luminosity,
         );
       } else {
         // RockyPlanet or superEarth
@@ -751,6 +811,7 @@ export function generateSolarSystem(
           cfg,
           frostLineAU,
           star.mass,
+          star.luminosity,
         );
       }
 

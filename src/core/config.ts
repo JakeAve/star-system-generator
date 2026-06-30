@@ -78,6 +78,22 @@ export const RESOURCE_WEIGHTS: Record<ObjectType, ResourceWeights> = {
     [Resource.Metals]: 0.0,
     [Resource.HeavyMetals]: 0.0,
   },
+  [ObjectType.SuperEarth]: {
+    [Resource.Water]: 0.3,
+    [Resource.Organics]: 0.2,
+    [Resource.Silicates]: 1.0,
+    [Resource.Metals]: 0.9,
+    [Resource.HeavyMetals]: 0.5,
+    [Resource.Volatiles]: 0.1,
+  },
+  [ObjectType.SubNeptune]: {
+    [Resource.Water]: 1.0,
+    [Resource.Organics]: 0.4,
+    [Resource.Silicates]: 0.2,
+    [Resource.Metals]: 0.15,
+    [Resource.HeavyMetals]: 0.1,
+    [Resource.Volatiles]: 1.3,
+  },
 };
 
 // ── Frost-line multipliers ────────────────────────────────────────────────────
@@ -138,6 +154,38 @@ export const DENSITY_RANGES: GeneratorConfig["densityRanges"] = {
   comet: { min: 0.05, max: 0.11 }, // porous ice (0.3 → 0.6 g/cc)
 };
 
+export const CLIMATE: GeneratorConfig["climate"] = {
+  tEqCoeff: 278.5,
+  albedo: 0.3,
+  lavaMinK: 1500,
+  hotMinK: 700,
+  warmMinK: 350,
+  temperateMinK: 200,
+};
+
+export const PLANET_CLASS: GeneratorConfig["planetClass"] = {
+  giantGasMinR: 6.0,
+  giantIceMinR: 3.8,
+  superEarthMinR: 1.25,
+  rockyDensityMinRho: 0.5,
+};
+
+export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
+  floor: 0.05,
+  ceil: 0.9,
+  tMidK: 900,
+  tWidthK: 250,
+  rocky: {
+    radius: { min: 0.38, max: 1.9 },
+    density: { min: 0.71, max: 1.1 },
+    radiusBias: 1.6,
+  },
+  enveloped: {
+    radius: { min: 1.8, max: 3.8 },
+    density: { min: 0.1, max: 0.35 },
+  },
+};
+
 // ── Eccentricity defaults ─────────────────────────────────────────────────────
 
 export const ECCENTRICITY_DEFAULTS: Record<
@@ -152,6 +200,8 @@ export const ECCENTRICITY_DEFAULTS: Record<
   [ObjectType.Asteroid]: { sigma: 0.10, max: 0.40 },
   [ObjectType.DwarfPlanet]: { sigma: 0.15, max: 0.50 },
   [ObjectType.Comet]: { min: 0.6, max: 0.97 },
+  [ObjectType.SuperEarth]: { sigma: 0.04, max: 0.15 },
+  [ObjectType.SubNeptune]: { sigma: 0.04, max: 0.15 },
 };
 
 export const CAPTURED_MOON_ECCENTRICITY = { min: 0.1, max: 0.5 };
@@ -168,6 +218,8 @@ export const CAPTURE_PROBABILITY_DEFAULTS: Record<ObjectType, number> = {
   [ObjectType.Moon]: 0,
   [ObjectType.Asteroid]: 0,
   [ObjectType.Comet]: 0,
+  [ObjectType.SuperEarth]: 0.05,
+  [ObjectType.SubNeptune]: 0.05,
 };
 
 /** Probability a captured moon orbits retrograde. */
@@ -184,6 +236,8 @@ export const RETROGRADE_DEFAULTS: Record<ObjectType, number> = {
   [ObjectType.Asteroid]: 0.03,
   [ObjectType.DwarfPlanet]: 0.03,
   [ObjectType.Comet]: 0.45,
+  [ObjectType.SuperEarth]: 0.02,
+  [ObjectType.SubNeptune]: 0.02,
 };
 
 // ── Star luminosity ranges ────────────────────────────────────────────────────
@@ -525,6 +579,9 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   capturedMoonHillRange: { min: 0.30, max: 0.60 },
   tidalLockThresholdDays: { planet: 10, moon: 80 },
   lowOrbitAltitudeFraction: 0.05,
+  climate: CLIMATE,
+  planetClass: PLANET_CLASS,
+  envelopeModel: ENVELOPE_MODEL,
   rotationPeriodDays: {
     gasGiant: { min: 0.3, max: 1.5 },
     iceGiant: { min: 0.6, max: 1.5 },

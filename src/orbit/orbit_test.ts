@@ -6,6 +6,7 @@ import {
 } from "@std/assert";
 import {
   type CelestialObject,
+  ClimateClass,
   MigrationArchetype,
   ObjectType,
   type SolarSystem,
@@ -41,6 +42,8 @@ function body(partial: Partial<CelestialObject>): CelestialObject {
     retrograde: false,
     rotationPeriodDays: 1,
     tidallyLocked: false,
+    equilibriumTempK: 0,
+    climateClass: ClimateClass.None,
     ...partial,
   };
 }

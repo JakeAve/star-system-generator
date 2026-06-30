@@ -1,0 +1,53 @@
+import { assertEquals } from "@std/assert";
+import { ClimateClass, ObjectType } from "./types.ts";
+import { DEFAULT_CONFIG } from "./config.ts";
+import {
+  classifyStructural,
+  climateClassFor,
+  equilibriumTempK,
+} from "./classify.ts";
+
+const { climate, planetClass } = DEFAULT_CONFIG;
+
+Deno.test("equilibriumTempK: Earth analog (L=1, a=1) ≈ 255 K", () => {
+  const t = equilibriumTempK(1, 1, climate);
+  // 278.5 * 1 * 1 * (0.7)^0.25 ≈ 254.8 K
+  assertEquals(Math.round(t), 255);
+});
+
+Deno.test("equilibriumTempK: closer orbit is hotter (∝ a^-1/2)", () => {
+  const near = equilibriumTempK(1, 0.25, climate);
+  const far = equilibriumTempK(1, 1, climate);
+  assertEquals(Math.round(near / far), 2); // a/4 → ×2 temperature
+});
+
+Deno.test("climateClassFor: band boundaries", () => {
+  assertEquals(climateClassFor(1600, climate), ClimateClass.Lava);
+  assertEquals(climateClassFor(1000, climate), ClimateClass.Hot);
+  assertEquals(climateClassFor(500, climate), ClimateClass.Warm);
+  assertEquals(climateClassFor(255, climate), ClimateClass.Temperate);
+  assertEquals(climateClassFor(120, climate), ClimateClass.Frozen);
+});
+
+Deno.test("classifyStructural: giants by radius", () => {
+  assertEquals(classifyStructural(11, 0.2, planetClass), ObjectType.GasGiant);
+  assertEquals(classifyStructural(4, 0.25, planetClass), ObjectType.IceGiant);
+});
+
+Deno.test("classifyStructural: small planets split by density then radius", () => {
+  // low density → sub-Neptune regardless of being smallish
+  assertEquals(
+    classifyStructural(2.5, 0.2, planetClass),
+    ObjectType.SubNeptune,
+  );
+  // rocky density, large → super-Earth
+  assertEquals(
+    classifyStructural(1.5, 0.9, planetClass),
+    ObjectType.SuperEarth,
+  );
+  // rocky density, small → rocky
+  assertEquals(
+    classifyStructural(0.9, 0.95, planetClass),
+    ObjectType.RockyPlanet,
+  );
+});

@@ -18,6 +18,18 @@ export enum ObjectType {
   Asteroid = "asteroid",
   DwarfPlanet = "dwarfPlanet",
   Comet = "comet",
+  SuperEarth = "superEarth",
+  SubNeptune = "subNeptune",
+}
+
+export enum ClimateClass {
+  Lava = "lava",
+  Hot = "hot",
+  Warm = "warm",
+  Temperate = "temperate",
+  Frozen = "frozen",
+  /** Sentinel for bodies with no meaningful climate (the star). */
+  None = "none",
 }
 
 export enum MigrationArchetype {
@@ -81,6 +93,14 @@ export interface CelestialObject {
   retrograde: boolean;
   rotationPeriodDays: number;
   tidallyLocked: boolean;
+  /** Black-body equilibrium temperature (K). 0 for the star (no orbit). */
+  equilibriumTempK: number;
+  /**
+   * Derived climate band — REQUIRED on every emitted body. The star uses
+   * `ClimateClass.None`. (Builder-internal partials may omit it before
+   * classification runs, but `generateSolarSystem` output always sets it.)
+   */
+  climateClass: ClimateClass;
 }
 
 export type Star = CelestialObject & {
@@ -124,7 +144,7 @@ export type EccentricitySpec =
  * spawning `countRange` objects with AU in `auRange * hz`.
  */
 export interface GenerationSlot {
-  objectType: ObjectType | "superEarth";
+  objectType: ObjectType | "superEarth" | "terrestrial";
   countRange: { min: number; max: number };
   /** AU range as hz multipliers */
   auRange: { min: number; max: number };
@@ -225,6 +245,38 @@ export interface GeneratorConfig {
   tidalLockThresholdDays: { planet: number; moon: number };
   /** "Low" orbit altitude as a fraction of the body's radius above its surface. */
   lowOrbitAltitudeFraction: number;
+  /** Equilibrium-temperature model + climate-band thresholds (K). */
+  climate: {
+    tEqCoeff: number;
+    albedo: number;
+    lavaMinK: number;
+    hotMinK: number;
+    warmMinK: number;
+    temperateMinK: number;
+  };
+  /** Structural-classification thresholds. */
+  planetClass: {
+    giantGasMinR: number;
+    giantIceMinR: number;
+    superEarthMinR: number;
+    rockyDensityMinRho: number;
+  };
+  /** Insolation-driven envelope-retention model for terrestrial draws. */
+  envelopeModel: {
+    floor: number;
+    ceil: number;
+    tMidK: number;
+    tWidthK: number;
+    rocky: {
+      radius: { min: number; max: number };
+      density: { min: number; max: number };
+      radiusBias: number;
+    };
+    enveloped: {
+      radius: { min: number; max: number };
+      density: { min: number; max: number };
+    };
+  };
   rotationPeriodDays: {
     gasGiant: { min: number; max: number };
     iceGiant: { min: number; max: number };

@@ -3,6 +3,7 @@ import { generateSolarSystem } from "../core/generator.ts";
 import { buildViewModel } from "./view-model.ts";
 import { orbitParams, orbitPosition, solveKepler } from "../core/kinematics.ts";
 import {
+  ClimateClass,
   MigrationArchetype,
   ObjectType,
   type SolarSystem,
@@ -34,6 +35,8 @@ function singlePlanetSystem(
     retrograde: false,
     rotationPeriodDays: 0,
     tidallyLocked: false,
+    equilibriumTempK: 0,
+    climateClass: ClimateClass.None,
     knownAtStart: true,
   };
   const planet = {
@@ -53,6 +56,8 @@ function singlePlanetSystem(
     retrograde,
     rotationPeriodDays: 1,
     tidallyLocked: false,
+    equilibriumTempK: 0,
+    climateClass: ClimateClass.None,
     knownAtStart: true,
   };
   return {
