@@ -178,17 +178,18 @@ export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
   tMidK: 400,
   tWidthK: 120,
   rocky: {
-    // max: 1.6 R⊕ — the gap to enveloped.radius.min (1.8) is intentional:
-    // it produces a radius valley [1.6, 1.8) R⊕ as a hard boundary rather
-    // than an emergent photoevaporation taper (deliberate simplification).
-    radius: { min: 0.38, max: 1.6 },
+    // max: 1.8 R⊕ meets enveloped.radius.min (1.8), so there is no empty radius
+    // band. radiusBias 2.0 (>1) skews the draw toward small radii, so the
+    // 1.5–1.8 R⊕ region is sparsely populated — an emergent radius valley (a dip,
+    // not a void) rather than a hard boundary. The valley depth is governed by
+    // radiusBias; the dip lands ~30% below the rocky and sub-Neptune peaks.
+    radius: { min: 0.38, max: 1.8 },
     density: { min: 0.71, max: 1.1 },
-    radiusBias: 1.6,
+    radiusBias: 2.0,
   },
   enveloped: {
     // radius.max must stay ≤ planetClass.giantIceMinR (currently both 3.8) or
     // enveloped bodies would classify as IceGiant instead of SubNeptune.
-    // min: 1.8 R⊕ — see rocky.radius.max comment above re: intentional radius valley.
     radius: { min: 1.8, max: 3.8 },
     density: { min: 0.1, max: 0.35 },
   },

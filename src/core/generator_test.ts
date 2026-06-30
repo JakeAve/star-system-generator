@@ -1063,23 +1063,35 @@ Deno.test("makeTerrestrial: mass equals density × radius³", () => {
   );
 });
 
-Deno.test("distribution: sub-Neptunes exist and the 1.5–2 R⊕ valley is sparse", () => {
-  let rocky15to2 = 0, rocky1to15 = 0, subNep2to3 = 0, subNepTotal = 0;
+Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley (a populated dip, not a void)", () => {
+  let valley15to2 = 0, peak1to15 = 0, subNepPeak2to3 = 0, subNepTotal = 0;
+  let gapSlice16to18 = 0; // the region that used to be a hard void
   for (let seed = 1; seed <= 300; seed++) {
     for (const o of generateSolarSystem({ seed }).objects) {
       if (o.type === ObjectType.SubNeptune) {
         subNepTotal++;
-        if (o.radius >= 2 && o.radius < 3) subNep2to3++;
+        if (o.radius >= 2 && o.radius < 3) subNepPeak2to3++;
       }
-      if (o.radius >= 1 && o.radius < 1.5) rocky1to15++;
-      if (o.radius >= 1.5 && o.radius < 2) rocky15to2++;
+      if (o.radius >= 1 && o.radius < 1.5) peak1to15++;
+      if (o.radius >= 1.5 && o.radius < 2) valley15to2++;
+      if (o.radius >= 1.6 && o.radius < 1.8) gapSlice16to18++;
     }
   }
   assert(subNepTotal > 100, `expected many sub-Neptunes, got ${subNepTotal}`);
-  assert(subNep2to3 > 50, `expected sub-Neptunes in 2–3 R⊕, got ${subNep2to3}`);
-  // valley: the 1.5–2 band is sparse relative to the 1–1.5 band
   assert(
-    rocky15to2 < rocky1to15 * 0.6,
-    `valley not sparse: 1.5–2=${rocky15to2} vs 1–1.5=${rocky1to15}`,
+    subNepPeak2to3 > 50,
+    `expected sub-Neptunes in 2–3 R⊕, got ${subNepPeak2to3}`,
+  );
+  // The valley is a genuine dip: the 1.5–2 R⊕ band sits well below BOTH the rocky
+  // peak (1–1.5) and the sub-Neptune peak (2–3) — at least ~20% below each.
+  assert(
+    valley15to2 < peak1to15 * 0.8 && valley15to2 < subNepPeak2to3 * 0.8,
+    `valley not a dip: 1.5–2=${valley15to2}, 1–1.5=${peak1to15}, 2–3=${subNepPeak2to3}`,
+  );
+  // ...but it is an emergent dip, not a hard void: the 1.6–1.8 R⊕ slice that the
+  // old hard-cut left empty is now sparsely populated.
+  assert(
+    gapSlice16to18 > 0,
+    `valley should be populated (emergent), not a void: 1.6–1.8=${gapSlice16to18}`,
   );
 });
