@@ -3,6 +3,7 @@ import { M_EARTH_IN_SOLAR } from "./generator.ts";
 import {
   drawDynamicalSpacing,
   mutualHillRadius,
+  spaceOrbits,
   standardNormal,
 } from "./spacing.ts";
 import { RNG } from "./rng.ts";
@@ -76,4 +77,56 @@ Deno.test("drawDynamicalSpacing: deterministic for a fixed seed", () => {
     drawDynamicalSpacing(a, SPACING_CFG),
     drawDynamicalSpacing(b, SPACING_CFG),
   );
+});
+
+Deno.test("spaceOrbits: returns one orbit per mass, anchored at the inner edge", () => {
+  const rng = new RNG(1);
+  const orbits = spaceOrbits(rng, [1, 1, 1, 1], 0.1, 1, SPACING_CFG);
+  assertEquals(orbits.length, 4);
+  assertEquals(orbits[0], 0.1);
+});
+
+Deno.test("spaceOrbits: orbits are strictly increasing", () => {
+  const rng = new RNG(2);
+  const orbits = spaceOrbits(rng, [2, 1, 3, 1, 2, 4], 0.05, 0.8, SPACING_CFG);
+  for (let i = 1; i < orbits.length; i++) {
+    assert(orbits[i] > orbits[i - 1], `orbit ${i} not greater than ${i - 1}`);
+  }
+});
+
+Deno.test("spaceOrbits: every adjacent pair is at least the floor apart", () => {
+  const rng = new RNG(3);
+  const masses = [1, 1.2, 0.8, 1.5, 1];
+  const orbits = spaceOrbits(rng, masses, 0.1, 1, SPACING_CFG);
+  for (let i = 1; i < orbits.length; i++) {
+    const rh = mutualHillRadius(
+      masses[i - 1],
+      masses[i],
+      orbits[i - 1],
+      orbits[i],
+      1,
+    );
+    const delta = (orbits[i] - orbits[i - 1]) / rh;
+    assert(
+      delta >= SPACING_CFG.floorMutualHill - 1e-6,
+      `pair ${i} spacing ${delta} below floor`,
+    );
+  }
+});
+
+Deno.test("spaceOrbits: a giant opens a much wider gap than a small planet", () => {
+  // Same seed → same Δ draws; only the masses differ.
+  const small = spaceOrbits(new RNG(5), [1, 1], 1.0, 1, SPACING_CFG);
+  const giant = spaceOrbits(new RNG(5), [1, 318], 1.0, 1, SPACING_CFG);
+  const smallGap = small[1] - small[0];
+  const giantGap = giant[1] - giant[0];
+  assert(
+    giantGap > 3 * smallGap,
+    "Jupiter-mass neighbour should push the next orbit far out",
+  );
+});
+
+Deno.test("spaceOrbits: handles a single body and an empty list", () => {
+  assertEquals(spaceOrbits(new RNG(1), [1], 0.3, 1, SPACING_CFG), [0.3]);
+  assertEquals(spaceOrbits(new RNG(1), [], 0.3, 1, SPACING_CFG), []);
 });

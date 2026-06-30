@@ -46,3 +46,34 @@ export function drawDynamicalSpacing(
   const draw = Math.exp(muLn + sigmaLn * standardNormal(rng));
   return Math.max(cfg.floorMutualHill, draw);
 }
+
+/**
+ * Place an inner→outer-ordered sequence of body masses into orbits using
+ * mutual-Hill-radius spacing. Returns orbits (AU) in the same order, strictly
+ * increasing, anchored at `innerEdgeAU`. The mass *sequence* is the caller's
+ * decision (Stage-A assembly); this function only converts it to spaced orbits.
+ */
+export function spaceOrbits(
+  rng: RNG,
+  massesEarth: number[],
+  innerEdgeAU: number,
+  starMassSolar: number,
+  cfg: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  },
+): number[] {
+  if (massesEarth.length === 0) return [];
+  const orbits = [innerEdgeAU];
+  for (let i = 1; i < massesEarth.length; i++) {
+    const delta = drawDynamicalSpacing(rng, cfg);
+    const c = Math.cbrt(
+      ((massesEarth[i - 1] + massesEarth[i]) * M_EARTH_IN_SOLAR) /
+        (3 * starMassSolar),
+    );
+    const k = Math.min(0.9, (delta * c) / 2);
+    orbits.push(orbits[i - 1] * (1 + k) / (1 - k));
+  }
+  return orbits;
+}
