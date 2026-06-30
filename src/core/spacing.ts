@@ -1,4 +1,5 @@
 import { M_EARTH_IN_SOLAR } from "./generator.ts";
+import type { RNG } from "./rng.ts";
 
 /**
  * Mutual Hill radius (AU) of two adjacent bodies. The length scale that governs
@@ -15,4 +16,33 @@ export function mutualHillRadius(
   const massTermSolar = (massInnerEarth + massOuterEarth) * M_EARTH_IN_SOLAR;
   return Math.cbrt(massTermSolar / (3 * starMassSolar)) *
     ((aInnerAU + aOuterAU) / 2);
+}
+
+/** One standard-normal sample (mean 0, variance 1) via Box–Muller. */
+export function standardNormal(rng: RNG): number {
+  // u1 ∈ (0,1] avoids log(0); rng.next() ∈ [0,1).
+  const u1 = 1 - rng.next();
+  const u2 = rng.next();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/**
+ * Draw Δ — the dynamical spacing in mutual Hill radii between adjacent bodies —
+ * from a clamped log-normal fitted to the target mean and standard deviation.
+ * Guaranteed ≥ floorMutualHill (the dynamical-stability limit).
+ */
+export function drawDynamicalSpacing(
+  rng: RNG,
+  cfg: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  },
+): number {
+  const m = cfg.meanMutualHill;
+  const s = cfg.sigmaMutualHill;
+  const sigmaLn = Math.sqrt(Math.log(1 + (s / m) ** 2));
+  const muLn = Math.log(m) - (sigmaLn * sigmaLn) / 2;
+  const draw = Math.exp(muLn + sigmaLn * standardNormal(rng));
+  return Math.max(cfg.floorMutualHill, draw);
 }
