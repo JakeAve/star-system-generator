@@ -27,6 +27,8 @@ const TYPE_COLORS: Record<string, string> = {
   asteroid: "#555555",
   moon: "#aaaaaa",
   comet: "#88aacc",
+  superEarth: "#b07a52",
+  subNeptune: "#7fb7c4",
 };
 const TYPE_BORDERS: Record<string, string> = {
   star: "#ccc380",
@@ -37,6 +39,8 @@ const TYPE_BORDERS: Record<string, string> = {
   asteroid: "#333333",
   moon: "#777777",
   comet: "#557799",
+  superEarth: "#7a4f2e",
+  subNeptune: "#4f8893",
 };
 const SPECTRAL_STAR_COLOR: Record<string, string> = {
   O: "#9bb0ff",

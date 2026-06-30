@@ -38,11 +38,17 @@ export type {
   Star,
 } from "./src/core/types.ts";
 export {
+  ClimateClass,
   MigrationArchetype,
   ObjectType,
   Resource,
   SpectralType,
 } from "./src/core/types.ts";
+export {
+  classifyStructural,
+  climateClassFor,
+  equilibriumTempK,
+} from "./src/core/classify.ts";
 export {
   getBestRoutes,
   getBestRoutes3,
