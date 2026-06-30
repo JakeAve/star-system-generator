@@ -563,6 +563,13 @@ export function pickArchetypeWeights(
     .filter((o) => o.weight > 0);
 }
 
+// ── Dynamical spacing (mutual Hill radii between adjacent major bodies) ────────
+const DYNAMICAL_SPACING = {
+  floorMutualHill: 10,
+  meanMutualHill: 21.7,
+  sigmaMutualHill: 9.5,
+};
+
 // ── DEFAULT_CONFIG ────────────────────────────────────────────────────────────
 
 export const DEFAULT_CONFIG: GeneratorConfig = {
@@ -587,6 +594,7 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   regularMoonHillRange: { min: 0.05, max: 0.25 },
   capturedMoonHillRange: { min: 0.30, max: 0.60 },
   tidalLockThresholdDays: { planet: 10, moon: 80 },
+  dynamicalSpacing: DYNAMICAL_SPACING,
   lowOrbitAltitudeFraction: 0.05,
   climate: CLIMATE,
   planetClass: PLANET_CLASS,
