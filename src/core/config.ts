@@ -133,6 +133,8 @@ export const RADIUS_RANGES: GeneratorConfig["radiusRanges"] = {
   rockyPlanet: { min: 0.38, max: 1.0 }, // Mercury (0.38) → Earth (1.0)
   gasGiant: { min: 8, max: 13 }, // Saturn (9.1) / Jupiter (11.2), allow puffy → 13
   iceGiant: { min: 3.8, max: 4.2 }, // Neptune (3.9) / Uranus (4.0)
+  // NOT read by generation — terrestrials draw radius from envelopeModel instead.
+  // Kept to preserve the GeneratorConfig shape and as a classification reference.
   superEarth: { min: 1.0, max: 2.0 }, // Earth → ~2 R⊕ (above this → mini-Neptune)
   dwarfPlanet: { min: 0.07, max: 0.19 }, // Ceres (0.073) → Pluto (0.186)
   moon: { min: 0.05, max: 0.42 }, // small captured rock → Ganymede (0.41)
@@ -150,6 +152,8 @@ export const DENSITY_RANGES: GeneratorConfig["densityRanges"] = {
   moon: { min: 0.35, max: 0.64 }, // Ganymede (1.94) → Io (3.53)
   asteroid: { min: 0.24, max: 0.63 }, // rubble pile (1.3) → Vesta (3.46)
   dwarfPlanet: { min: 0.34, max: 0.45 }, // Pluto (1.85) → Eris (2.5)
+  // NOT read by generation — terrestrials draw density from envelopeModel instead.
+  // Kept to preserve the GeneratorConfig shape and as a classification reference.
   superEarth: { min: 0.9, max: 1.2 }, // rocky, slightly denser than Earth
   comet: { min: 0.05, max: 0.11 }, // porous ice (0.3 → 0.6 g/cc)
 };
@@ -175,9 +179,14 @@ export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
   ceil: 0.9,
   // tMidK/tWidthK calibrated so that 0.1 AU (≈806 K) gives >90% stripped-rocky
   // and 5 AU (≈114 K) gives >80% enveloped sub-Neptune.
+  // Values were reduced from the spec's initial 900/250 to 400/120 to produce the
+  // correct photoevaporation distribution (close-in planets stripped to rocky).
   tMidK: 400,
   tWidthK: 120,
   rocky: {
+    // max: 1.6 R⊕ — the gap to enveloped.radius.min (1.8) is intentional:
+    // it produces a radius valley [1.6, 1.8) R⊕ as a hard boundary rather
+    // than an emergent photoevaporation taper (deliberate simplification).
     radius: { min: 0.38, max: 1.6 },
     density: { min: 0.71, max: 1.1 },
     radiusBias: 1.6,
@@ -185,6 +194,7 @@ export const ENVELOPE_MODEL: GeneratorConfig["envelopeModel"] = {
   enveloped: {
     // radius.max must stay ≤ planetClass.giantIceMinR (currently both 3.8) or
     // enveloped bodies would classify as IceGiant instead of SubNeptune.
+    // min: 1.8 R⊕ — see rocky.radius.max comment above re: intentional radius valley.
     radius: { min: 1.8, max: 3.8 },
     density: { min: 0.1, max: 0.35 },
   },

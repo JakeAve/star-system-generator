@@ -636,11 +636,18 @@ Deno.test("generator: no non-star body has zero/non-finite radius or mass", () =
 
 Deno.test("generator: recomputed density (mass / radius³) lands in the type's band", () => {
   const d = DEFAULT_CONFIG.densityRanges;
+  const em = DEFAULT_CONFIG.envelopeModel;
+  // RockyPlanet and SuperEarth draw from envelopeModel.rocky.density;
+  // SubNeptune draws from envelopeModel.enveloped.density.
+  // Giants/asteroids/etc. still use densityRanges.
   const bandFor = (type: string) => {
     switch (type) {
       case ObjectType.RockyPlanet:
-        // covers rocky + super-Earth (both ObjectType.RockyPlanet); widen upper bound
-        return { min: d.rockyPlanet.min, max: d.superEarth.max };
+        return em.rocky.density;
+      case ObjectType.SuperEarth:
+        return em.rocky.density;
+      case ObjectType.SubNeptune:
+        return em.enveloped.density;
       case ObjectType.GasGiant:
         return d.gasGiant;
       case ObjectType.IceGiant:
