@@ -322,6 +322,7 @@ Deno.test("generateDeposits: waterBonus increases water occurrence", () => {
 });
 
 import { allObjects, generateSolarSystem, knownObjects } from "./generator.ts";
+import { ClimateClass } from "./types.ts";
 
 Deno.test("generateSolarSystem: same seed produces identical output", () => {
   const s1 = generateSolarSystem({ seed: 12345 });
@@ -824,6 +825,7 @@ Deno.test("makeMoon: captureProbability=1 yields a captured moon with wide ecc a
     DEFAULT_CONFIG,
     2.7,
     1.0,
+    1,
   );
   assertEquals(m.capturedMoon, true);
   assert(
@@ -850,6 +852,7 @@ Deno.test("makeMoon: captureProbability=0 yields a regular prograde moon, close 
     DEFAULT_CONFIG,
     2.7,
     0.0,
+    1,
   );
   assertEquals(m.capturedMoon, undefined);
   assertEquals(m.retrograde, false);
@@ -875,6 +878,7 @@ Deno.test("makeMoon: captured moon honors capturedMoonRetrograde (=1 all retrogr
     allRetro,
     2.7,
     1.0,
+    1,
   );
   const b = makeMoon(
     new RNG(7),
@@ -887,6 +891,7 @@ Deno.test("makeMoon: captured moon honors capturedMoonRetrograde (=1 all retrogr
     noRetro,
     2.7,
     1.0,
+    1,
   );
   assertEquals(a.retrograde, true);
   assertEquals(b.retrograde, false);
@@ -905,6 +910,7 @@ Deno.test("makeMoon: regular moon never retrograde even if capturedMoonRetrograd
     allRetro,
     2.7,
     0.0,
+    1,
   );
   assertEquals(m.retrograde, false);
 });
@@ -961,4 +967,20 @@ Deno.test("generateSolarSystem: retrograde survives a full JSON round-trip", () 
     before.some(([, r]) => r === true),
     "seed 0 expected a retrograde body",
   );
+});
+
+Deno.test("generator: every non-star body has climate fields", () => {
+  const sys = generateSolarSystem({ seed: 42 });
+  for (const o of allObjects(sys)) {
+    if (o.type === ObjectType.Star) {
+      assertEquals(o.equilibriumTempK, 0);
+      assertEquals(o.climateClass, ClimateClass.None);
+    } else {
+      assert(o.equilibriumTempK > 0, `${o.name} tempK should be > 0`);
+      assert(
+        o.climateClass !== ClimateClass.None,
+        `${o.name} needs a real climateClass`,
+      );
+    }
+  }
 });

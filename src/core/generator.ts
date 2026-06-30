@@ -55,6 +55,19 @@ export function massFromRadiusDensity(radius: number, density: number): number {
 /** M⊕ expressed in M☉ — used for moon Kepler calculations. */
 export const M_EARTH_IN_SOLAR = 3.003e-6;
 
+/** Equilibrium temp + climate band for a body at `orbitAU` around the star. */
+function climateAt(
+  orbitAU: number,
+  luminosity: number,
+  config: GeneratorConfig,
+): { equilibriumTempK: number; climateClass: ClimateClass } {
+  const tEqK = equilibriumTempK(luminosity, orbitAU, config.climate);
+  return {
+    equilibriumTempK: r2(tEqK),
+    climateClass: climateClassFor(tEqK, config.climate),
+  };
+}
+
 // ── Settlement cap ────────────────────────────────────────────────────────────
 
 export function settlementCap(
@@ -191,7 +204,7 @@ export function makeMoon(
   config: GeneratorConfig,
   frostLineAU: number,
   captureProbability: number,
-  starLuminosity: number = 1,
+  starLuminosity: number,
 ): CelestialObject {
   const captured = rng.next() < captureProbability;
   const rr = config.radiusRanges.moon;
@@ -256,13 +269,7 @@ export function makeMoon(
     retrograde: captured ? rng.next() < config.capturedMoonRetrograde : false,
     rotationPeriodDays,
     tidallyLocked,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, parentOrbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, parentOrbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(parentOrbitAU, starLuminosity, config),
   };
 }
 
@@ -349,13 +356,7 @@ function makeRockyPlanet(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 
@@ -437,13 +438,7 @@ function makeGasGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 
@@ -525,13 +520,7 @@ function makeIceGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 
@@ -582,13 +571,7 @@ function makeAsteroid(
     retrograde: false,
     rotationPeriodDays: r2(rng.float(rotRange.min, rotRange.max)),
     tidallyLocked: false,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 
@@ -641,13 +624,7 @@ function makeComet(
     retrograde: false,
     rotationPeriodDays: r2(rng.float(rotRange.min, rotRange.max)),
     tidallyLocked: false,
-    equilibriumTempK: r2(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-    ),
-    climateClass: climateClassFor(
-      equilibriumTempK(starLuminosity, orbitAU, config.climate),
-      config.climate,
-    ),
+    ...climateAt(orbitAU, starLuminosity, config),
   };
 }
 

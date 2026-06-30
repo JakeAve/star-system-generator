@@ -51,3 +51,42 @@ Deno.test("classifyStructural: small planets split by density then radius", () =
     ObjectType.RockyPlanet,
   );
 });
+
+Deno.test("climateClassFor: exact threshold boundaries (lavaMinK=1500, hotMinK=700, warmMinK=350, temperateMinK=200)", () => {
+  // Lava: >= 1500
+  assertEquals(climateClassFor(1500, climate), ClimateClass.Lava);
+  // Hot: >= 700, < 1500
+  assertEquals(climateClassFor(1499, climate), ClimateClass.Hot);
+  assertEquals(climateClassFor(700, climate), ClimateClass.Hot);
+  // Warm: >= 350, < 700
+  assertEquals(climateClassFor(699, climate), ClimateClass.Warm);
+  assertEquals(climateClassFor(350, climate), ClimateClass.Warm);
+  // Temperate: >= 200, < 350
+  assertEquals(climateClassFor(349, climate), ClimateClass.Temperate);
+  assertEquals(climateClassFor(200, climate), ClimateClass.Temperate);
+  // Frozen: < 200
+  assertEquals(climateClassFor(199, climate), ClimateClass.Frozen);
+});
+
+Deno.test("classifyStructural: exact threshold boundaries (giantGasMinR=6.0, giantIceMinR=3.8, superEarthMinR=1.25, rockyDensityMinRho=0.5)", () => {
+  // GasGiant: radius >= 6.0
+  assertEquals(classifyStructural(6.0, 0.2, planetClass), ObjectType.GasGiant);
+  // IceGiant: radius >= 3.8, < 6.0 (density below rocky threshold)
+  assertEquals(classifyStructural(5.9, 0.25, planetClass), ObjectType.IceGiant);
+  assertEquals(classifyStructural(3.8, 0.25, planetClass), ObjectType.IceGiant);
+  // SubNeptune: radius < 3.8, density < 0.5 (rockyDensityMinRho)
+  assertEquals(
+    classifyStructural(3.7, 0.2, planetClass),
+    ObjectType.SubNeptune,
+  );
+  // SuperEarth: radius >= 1.25, density >= 0.5
+  assertEquals(
+    classifyStructural(1.25, 0.9, planetClass),
+    ObjectType.SuperEarth,
+  );
+  // RockyPlanet: radius < 1.25, density >= 0.5
+  assertEquals(
+    classifyStructural(1.24, 0.9, planetClass),
+    ObjectType.RockyPlanet,
+  );
+});
