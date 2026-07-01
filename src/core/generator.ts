@@ -640,15 +640,9 @@ function makeAsteroid(
   frostLineAU: number,
   starMass: number,
   starLuminosity: number,
+  radius: number,
+  mass: number,
 ): CelestialObject {
-  const rr = type === ObjectType.DwarfPlanet
-    ? config.radiusRanges.dwarfPlanet
-    : config.radiusRanges.asteroid;
-  const dr = type === ObjectType.DwarfPlanet
-    ? config.densityRanges.dwarfPlanet
-    : config.densityRanges.asteroid;
-  const radius = rsig(rng.float(rr.min, rr.max));
-  const mass = massFromRadiusDensity(radius, rng.float(dr.min, dr.max));
   const rotRange = type === ObjectType.DwarfPlanet
     ? config.rotationPeriodDays.dwarfPlanet
     : config.rotationPeriodDays.asteroid;
@@ -690,11 +684,9 @@ function makeComet(
   frostLineAU: number,
   starMass: number,
   starLuminosity: number,
+  radius: number,
+  mass: number,
 ): CelestialObject {
-  const rr = config.radiusRanges.comet;
-  const dr = config.densityRanges.comet;
-  const radius = rsig(rng.float(rr.min, rr.max));
-  const mass = massFromRadiusDensity(radius, rng.float(dr.min, dr.max));
   const rotRange = config.rotationPeriodDays.comet;
 
   return {
@@ -816,6 +808,14 @@ export function generateSolarSystem(
       ) {
         const isDwarf = rng.next() < (slot.dwarfPlanetChance ?? 0);
         const aType = isDwarf ? ObjectType.DwarfPlanet : ObjectType.Asteroid;
+        const rr = isDwarf
+          ? cfg.radiusRanges.dwarfPlanet
+          : cfg.radiusRanges.asteroid;
+        const dr = isDwarf
+          ? cfg.densityRanges.dwarfPlanet
+          : cfg.densityRanges.asteroid;
+        const aRadius = rsig(rng.float(rr.min, rr.max));
+        const aMass = massFromRadiusDensity(aRadius, rng.float(dr.min, dr.max));
         obj = makeAsteroid(
           rng,
           nextId,
@@ -827,6 +827,8 @@ export function generateSolarSystem(
           frostLineAU,
           star.mass,
           star.luminosity,
+          aRadius,
+          aMass,
         );
       } else if (slot.objectType === "terrestrial") {
         const physics = drawBodyPhysics(
@@ -904,6 +906,13 @@ export function generateSolarSystem(
           physics.resolvedType,
         );
       } else if (effectiveType === ObjectType.Comet) {
+        const physics = drawBodyPhysics(
+          rng,
+          "comet",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
         obj = makeComet(
           rng,
           nextId,
@@ -914,6 +923,8 @@ export function generateSolarSystem(
           frostLineAU,
           star.mass,
           star.luminosity,
+          physics.radius,
+          physics.mass,
         );
       } else {
         throw new Error(`Unhandled slot objectType: ${slot.objectType}`);

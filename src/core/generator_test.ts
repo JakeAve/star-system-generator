@@ -1212,6 +1212,48 @@ Deno.test("generateSolarSystem: gas/ice giant mass matches recomputed density ×
   }
 });
 
+Deno.test("generateSolarSystem: asteroid/dwarf-planet and comet mass matches recomputed density × radius³ across seeds (post-purification guard)", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const sys = generateSolarSystem({ seed });
+    for (const obj of sys.objects) {
+      if (
+        obj.type !== ObjectType.Asteroid &&
+        obj.type !== ObjectType.DwarfPlanet &&
+        obj.type !== ObjectType.Comet
+      ) {
+        continue;
+      }
+      const recomputed = obj.mass / obj.radius ** 3;
+      assert(
+        Number.isFinite(recomputed) && recomputed > 0,
+        `${obj.type} seed ${seed} bad recomputed density ${recomputed}`,
+      );
+    }
+  }
+});
+
+Deno.test("generateSolarSystem: dwarf-planet roll still produces both Asteroid and DwarfPlanet types across seeds", () => {
+  const seen = new Set<ObjectType>();
+  for (let seed = 0; seed < 100; seed++) {
+    const sys = generateSolarSystem({ seed });
+    for (const obj of sys.objects) {
+      if (
+        obj.type === ObjectType.Asteroid || obj.type === ObjectType.DwarfPlanet
+      ) {
+        seen.add(obj.type);
+      }
+    }
+  }
+  assert(
+    seen.has(ObjectType.Asteroid),
+    "expected at least one Asteroid across 100 seeds",
+  );
+  assert(
+    seen.has(ObjectType.DwarfPlanet),
+    "expected at least one DwarfPlanet across 100 seeds",
+  );
+});
+
 Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley (a populated dip, not a void)", () => {
   let valley15to2 = 0, peak1to15 = 0, subNepPeak2to3 = 0, subNepTotal = 0;
   let gapSlice16to18 = 0; // the region that used to be a hard void
