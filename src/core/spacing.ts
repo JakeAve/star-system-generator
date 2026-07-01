@@ -63,6 +63,36 @@ export function drawDynamicalSpacing(
 }
 
 /**
+ * Advances one Hill-radius-spaced step: draws Δ, computes the mass-dependent
+ * mutual-Hill factor, and returns the next (outer) orbit given the inner
+ * orbit already placed. Factored out of spaceOrbits so callers that must
+ * interleave per-planet composition with placement (composition needs the
+ * *previous* orbit before spacing can place the *next* one — see
+ * assembleBaseSequence in generator.ts) can drive the recurrence one step at
+ * a time instead of needing the full mass sequence up front.
+ *
+ * See the spaceOrbits docstring for the k-clamp caveat: the realized spacing
+ * can undershoot floorMutualHill for very massive adjacent pairs.
+ */
+export function nextSpacedOrbit(
+  rng: RNG,
+  massInnerEarth: number,
+  massOuterEarth: number,
+  innerOrbitAU: number,
+  starMassSolar: number,
+  cfg: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  },
+): number {
+  const delta = drawDynamicalSpacing(rng, cfg);
+  const c = hillMassFactor(massInnerEarth, massOuterEarth, starMassSolar);
+  const k = Math.min(0.9, (delta * c) / 2);
+  return innerOrbitAU * (1 + k) / (1 - k);
+}
+
+/**
  * Place an inner→outer-ordered sequence of body masses into orbits using
  * mutual-Hill-radius spacing. Returns orbits (AU) in the same order, strictly
  * increasing, anchored at `innerEdgeAU`. The mass *sequence* is the caller's
@@ -93,13 +123,16 @@ export function spaceOrbits(
   if (massesEarth.length === 0) return [];
   const orbits = [innerEdgeAU];
   for (let i = 1; i < massesEarth.length; i++) {
-    const delta = drawDynamicalSpacing(rng, cfg);
-    const c = hillMassFactor(massesEarth[i - 1], massesEarth[i], starMassSolar);
-    // For massive pairs, delta*c/2 can reach/exceed 1, which has no finite
-    // solution for the recurrence below; clamping to 0.9 keeps the orbit
-    // finite but means the realized spacing can undershoot floorMutualHill.
-    const k = Math.min(0.9, (delta * c) / 2);
-    orbits.push(orbits[i - 1] * (1 + k) / (1 - k));
+    orbits.push(
+      nextSpacedOrbit(
+        rng,
+        massesEarth[i - 1],
+        massesEarth[i],
+        orbits[i - 1],
+        starMassSolar,
+        cfg,
+      ),
+    );
   }
   return orbits;
 }
