@@ -76,6 +76,7 @@ import {
   MigrationArchetype,
   ObjectType,
   Resource,
+  SpectralType,
 } from "./types.ts";
 
 Deno.test("drawBodyPhysics: terrestrial draw is deterministic for a fixed seed", () => {
@@ -1285,4 +1286,72 @@ Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley 
     gapSlice16to18 > 0,
     `valley should be populated (emergent), not a void: 1.6–1.8=${gapSlice16to18}`,
   );
+});
+
+import { assembleBodySpecs } from "./generator.ts";
+
+Deno.test("assembleBodySpecs: returns one BodySpec per body the slot loop would create, each with required fields", () => {
+  const rng = new RNG(42);
+  const star = {
+    id: "s",
+    type: ObjectType.Star as const,
+    name: "Test Star",
+    spectralType: SpectralType.G,
+    luminosity: 1,
+    habitableZoneAU: 1,
+    mass: 1,
+    radius: 1,
+    orbitRadius: 0,
+    orbitPeriod: 0,
+    eccentricity: 0,
+    orbitalPhase: 0,
+    periapsisAngle: 0,
+    retrograde: false,
+    rotationPeriodDays: 0,
+    tidallyLocked: false,
+    equilibriumTempK: 0,
+    climateClass: ClimateClass.None,
+    settlementCap: 0,
+    deposits: [],
+    moons: [],
+    knownAtStart: true,
+  };
+  const profile =
+    DEFAULT_CONFIG.archetypeProfiles[MigrationArchetype.CompactMultiplanet];
+  const specs = assembleBodySpecs(rng, star, profile, DEFAULT_CONFIG, 2.7);
+  assert(specs.length > 0, "expected at least one BodySpec");
+  for (const spec of specs) {
+    assert(
+      ["terrestrial", "gasGiant", "iceGiant", "asteroid", "comet"].includes(
+        spec.population,
+      ),
+      `unexpected population ${spec.population}`,
+    );
+    assert(spec.orbitAU > 0, "orbitAU should be positive");
+    assert(spec.radius > 0, "radius should be positive");
+    assert(spec.mass > 0, "mass should be positive");
+    assert(
+      spec.eccentricity >= 0 && spec.eccentricity < 1,
+      "eccentricity out of range",
+    );
+    assert(
+      typeof spec.retrograde === "boolean",
+      "retrograde should be boolean",
+    );
+    assert(spec.moonCount >= 0, "moonCount should be non-negative");
+    assert(
+      typeof spec.knownAtStart === "boolean",
+      "knownAtStart should be boolean",
+    );
+    assert(typeof spec.index === "number", "index should be a number");
+  }
+});
+
+Deno.test("assembleBodySpecs: deterministic for a fixed seed", () => {
+  const star = generateSolarSystem({ seed: 9 }).star;
+  const profile =
+    DEFAULT_CONFIG.archetypeProfiles[MigrationArchetype.DynamicallyCold];
+  const a = assembleBodySpecs(new RNG(9), star, profile, DEFAULT_CONFIG, 2.7);
+  const b = assembleBodySpecs(new RNG(9), star, profile, DEFAULT_CONFIG, 2.7);
+  assertEquals(a, b);
 });

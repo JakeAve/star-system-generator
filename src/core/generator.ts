@@ -1,6 +1,7 @@
 // system-seeder-2/generator.ts
 
 import {
+  type ArchetypeProfile,
   type CelestialObject,
   ClimateClass,
   type DeepPartial,
@@ -389,6 +390,177 @@ export function drawBodyPhysics(
   return { radius, density, mass, resolvedType: ObjectType.Comet };
 }
 
+/**
+ * Stage A: draws every RNG value each body in this archetype's slots needs —
+ * orbit placement, eccentricity, retrograde, moon count, capture probability,
+ * the dwarf-planet roll, and physics — producing an ordered BodySpec[] in
+ * slot-iteration order (inner slots first, matching the pre-refactor loop).
+ * Does not sort by orbitAU; the final sort still happens once, after Stage B,
+ * in generateSolarSystem.
+ */
+export function assembleBodySpecs(
+  rng: RNG,
+  star: Star,
+  profile: ArchetypeProfile,
+  cfg: GeneratorConfig,
+  // deno-lint-ignore no-unused-vars
+  frostLineAU: number,
+): BodySpec[] {
+  const specs: BodySpec[] = [];
+  let asteroidIdx = 0;
+  let planetIdx = 0;
+  let giantIdx = 0;
+  let iceGiantIdx = 0;
+  let cometIdx = 0;
+
+  for (const slot of profile.slots) {
+    if (slot.probability !== undefined && rng.next() > slot.probability) {
+      continue;
+    }
+
+    const count = rng.int(slot.countRange.min, slot.countRange.max);
+    let knownRemaining = slot.knownCount ?? 0;
+    let prevAU = slot.auRange.min * star.habitableZoneAU;
+
+    for (let i = 0; i < count; i++) {
+      const hz = star.habitableZoneAU;
+
+      let orbitAU: number;
+      if (slot.resonantSpacing) {
+        orbitAU = i === 0 ? prevAU : prevAU *
+          rng.float(slot.resonantSpacing.min, slot.resonantSpacing.max);
+        prevAU = orbitAU;
+      } else {
+        orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
+      }
+
+      const effectiveType = slot.objectType === "terrestrial"
+        ? ObjectType.RockyPlanet
+        : slot.objectType;
+
+      const isKnown = knownRemaining > 0;
+      if (isKnown) knownRemaining--;
+
+      const eccSpec = slot.eccentricityRange ??
+        cfg.eccentricityDefaults[effectiveType];
+      const ecc = r3(drawEccentricity(rng, eccSpec));
+      const retroProb = slot.retrogradeProbability ??
+        cfg.retrogradeDefaults[effectiveType];
+      const retrograde = rng.next() < retroProb;
+      const moonCount = slot.moonsRange
+        ? rng.int(slot.moonsRange.min, slot.moonsRange.max)
+        : 0;
+      const captureProb = slot.captureProbability ??
+        (slot.capturedMoons
+          ? 1.0
+          : cfg.captureProbabilityDefaults[effectiveType]);
+      const waterBonus = slot.waterBonus ?? 0;
+
+      let population: BodySpec["population"];
+      let resolvedType: ObjectType;
+      let radius: number;
+      let density: number;
+      let mass: number;
+      let index: number;
+
+      if (
+        effectiveType === ObjectType.Asteroid ||
+        effectiveType === ObjectType.DwarfPlanet
+      ) {
+        population = "asteroid";
+        const isDwarf = rng.next() < (slot.dwarfPlanetChance ?? 0);
+        resolvedType = isDwarf ? ObjectType.DwarfPlanet : ObjectType.Asteroid;
+        const rr = isDwarf
+          ? cfg.radiusRanges.dwarfPlanet
+          : cfg.radiusRanges.asteroid;
+        const dr = isDwarf
+          ? cfg.densityRanges.dwarfPlanet
+          : cfg.densityRanges.asteroid;
+        radius = rsig(rng.float(rr.min, rr.max));
+        density = rng.float(dr.min, dr.max);
+        mass = massFromRadiusDensity(radius, density);
+        index = asteroidIdx++;
+      } else if (slot.objectType === "terrestrial") {
+        population = "terrestrial";
+        const physics = drawBodyPhysics(
+          rng,
+          "terrestrial",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
+        radius = physics.radius;
+        density = physics.density;
+        mass = physics.mass;
+        resolvedType = physics.resolvedType;
+        index = planetIdx++;
+      } else if (effectiveType === ObjectType.GasGiant) {
+        population = "gasGiant";
+        const physics = drawBodyPhysics(
+          rng,
+          "gasGiant",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
+        radius = physics.radius;
+        density = physics.density;
+        mass = physics.mass;
+        resolvedType = physics.resolvedType;
+        index = giantIdx++;
+      } else if (effectiveType === ObjectType.IceGiant) {
+        population = "iceGiant";
+        const physics = drawBodyPhysics(
+          rng,
+          "iceGiant",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
+        radius = physics.radius;
+        density = physics.density;
+        mass = physics.mass;
+        resolvedType = physics.resolvedType;
+        index = iceGiantIdx++;
+      } else if (effectiveType === ObjectType.Comet) {
+        population = "comet";
+        const physics = drawBodyPhysics(
+          rng,
+          "comet",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
+        radius = physics.radius;
+        density = physics.density;
+        mass = physics.mass;
+        resolvedType = physics.resolvedType;
+        index = cometIdx++;
+      } else {
+        throw new Error(`Unhandled slot objectType: ${slot.objectType}`);
+      }
+
+      specs.push({
+        population,
+        resolvedType,
+        orbitAU,
+        radius,
+        density,
+        mass,
+        eccentricity: ecc,
+        retrograde,
+        moonCount,
+        captureProbability: captureProb,
+        knownAtStart: isKnown,
+        waterBonus,
+        index,
+      });
+    }
+  }
+
+  return specs;
+}
+
 export function makeTerrestrial(
   rng: RNG,
   nextId: () => string,
@@ -750,191 +922,101 @@ export function generateSolarSystem(
   const profile = cfg.archetypeProfiles[archetype];
   const frostLineAU = star.habitableZoneAU * cfg.frostLineAUFactor;
 
-  const objects: CelestialObject[] = [];
-  let asteroidIdx = 0;
-  let planetIdx = 0;
-  let giantIdx = 0;
-  let iceGiantIdx = 0;
-  let cometIdx = 0;
+  // Stage A: draw every RNG value each body needs, in slot order.
+  const specs = assembleBodySpecs(rng, star, profile, cfg, frostLineAU);
 
-  for (const slot of profile.slots) {
-    if (slot.probability !== undefined && rng.next() > slot.probability) {
-      continue;
+  // Stage B: build each body from its already-drawn spec.
+  const objects: CelestialObject[] = specs.map((spec) => {
+    let obj: CelestialObject;
+    if (spec.population === "terrestrial") {
+      obj = makeTerrestrial(
+        rng,
+        nextId,
+        spec.orbitAU,
+        spec.index,
+        spec.eccentricity,
+        spec.moonCount,
+        spec.captureProbability,
+        cfg,
+        frostLineAU,
+        star.mass,
+        star.luminosity,
+        spec.radius,
+        spec.density,
+        spec.mass,
+        spec.resolvedType,
+      );
+    } else if (spec.population === "gasGiant") {
+      obj = makeGasGiant(
+        rng,
+        nextId,
+        spec.orbitAU,
+        spec.index,
+        spec.eccentricity,
+        spec.moonCount,
+        spec.captureProbability,
+        cfg,
+        frostLineAU,
+        star.mass,
+        star.luminosity,
+        spec.radius,
+        spec.density,
+        spec.mass,
+        spec.resolvedType,
+      );
+    } else if (spec.population === "iceGiant") {
+      obj = makeIceGiant(
+        rng,
+        nextId,
+        spec.orbitAU,
+        spec.index,
+        spec.eccentricity,
+        spec.moonCount,
+        spec.captureProbability,
+        cfg,
+        frostLineAU,
+        star.mass,
+        star.luminosity,
+        spec.radius,
+        spec.density,
+        spec.mass,
+        spec.resolvedType,
+      );
+    } else if (spec.population === "asteroid") {
+      obj = makeAsteroid(
+        rng,
+        nextId,
+        spec.resolvedType as ObjectType.Asteroid | ObjectType.DwarfPlanet,
+        spec.orbitAU,
+        spec.index,
+        spec.eccentricity,
+        cfg,
+        frostLineAU,
+        star.mass,
+        star.luminosity,
+        spec.radius,
+        spec.mass,
+      );
+    } else {
+      obj = makeComet(
+        rng,
+        nextId,
+        spec.orbitAU,
+        spec.index,
+        spec.eccentricity,
+        cfg,
+        frostLineAU,
+        star.mass,
+        star.luminosity,
+        spec.radius,
+        spec.mass,
+      );
     }
 
-    const count = rng.int(slot.countRange.min, slot.countRange.max);
-    let knownRemaining = slot.knownCount ?? 0;
-    let prevAU = slot.auRange.min * star.habitableZoneAU;
-
-    for (let i = 0; i < count; i++) {
-      const hz = star.habitableZoneAU;
-
-      // AU placement: resonant spacing or uniform random
-      let orbitAU: number;
-      if (slot.resonantSpacing) {
-        orbitAU = i === 0 ? prevAU : prevAU *
-          rng.float(slot.resonantSpacing.min, slot.resonantSpacing.max);
-        prevAU = orbitAU;
-      } else {
-        orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
-      }
-
-      const effectiveType = slot.objectType === "terrestrial"
-        ? ObjectType.RockyPlanet
-        : slot.objectType;
-
-      const isKnown = knownRemaining > 0;
-      if (isKnown) knownRemaining--;
-
-      const eccSpec = slot.eccentricityRange ??
-        cfg.eccentricityDefaults[effectiveType];
-      const ecc = r3(drawEccentricity(rng, eccSpec));
-      const retroProb = slot.retrogradeProbability ??
-        cfg.retrogradeDefaults[effectiveType];
-      const retrograde = rng.next() < retroProb;
-      const moonCount = slot.moonsRange
-        ? rng.int(slot.moonsRange.min, slot.moonsRange.max)
-        : 0;
-      const captureProb = slot.captureProbability ??
-        (slot.capturedMoons
-          ? 1.0
-          : cfg.captureProbabilityDefaults[effectiveType]);
-
-      let obj: CelestialObject;
-
-      if (
-        effectiveType === ObjectType.Asteroid ||
-        effectiveType === ObjectType.DwarfPlanet
-      ) {
-        const isDwarf = rng.next() < (slot.dwarfPlanetChance ?? 0);
-        const aType = isDwarf ? ObjectType.DwarfPlanet : ObjectType.Asteroid;
-        const rr = isDwarf
-          ? cfg.radiusRanges.dwarfPlanet
-          : cfg.radiusRanges.asteroid;
-        const dr = isDwarf
-          ? cfg.densityRanges.dwarfPlanet
-          : cfg.densityRanges.asteroid;
-        const aRadius = rsig(rng.float(rr.min, rr.max));
-        const aMass = massFromRadiusDensity(aRadius, rng.float(dr.min, dr.max));
-        obj = makeAsteroid(
-          rng,
-          nextId,
-          aType,
-          orbitAU,
-          asteroidIdx++,
-          ecc,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-          aRadius,
-          aMass,
-        );
-      } else if (slot.objectType === "terrestrial") {
-        const physics = drawBodyPhysics(
-          rng,
-          "terrestrial",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        obj = makeTerrestrial(
-          rng,
-          nextId,
-          orbitAU,
-          planetIdx++,
-          ecc,
-          moonCount,
-          captureProb,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-          physics.radius,
-          physics.density,
-          physics.mass,
-          physics.resolvedType,
-        );
-      } else if (effectiveType === ObjectType.GasGiant) {
-        const physics = drawBodyPhysics(
-          rng,
-          "gasGiant",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        obj = makeGasGiant(
-          rng,
-          nextId,
-          orbitAU,
-          giantIdx++,
-          ecc,
-          moonCount,
-          captureProb,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-          physics.radius,
-          physics.density,
-          physics.mass,
-          physics.resolvedType,
-        );
-      } else if (effectiveType === ObjectType.IceGiant) {
-        const physics = drawBodyPhysics(
-          rng,
-          "iceGiant",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        obj = makeIceGiant(
-          rng,
-          nextId,
-          orbitAU,
-          iceGiantIdx++,
-          ecc,
-          moonCount,
-          captureProb,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-          physics.radius,
-          physics.density,
-          physics.mass,
-          physics.resolvedType,
-        );
-      } else if (effectiveType === ObjectType.Comet) {
-        const physics = drawBodyPhysics(
-          rng,
-          "comet",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        obj = makeComet(
-          rng,
-          nextId,
-          orbitAU,
-          cometIdx++,
-          ecc,
-          cfg,
-          frostLineAU,
-          star.mass,
-          star.luminosity,
-          physics.radius,
-          physics.mass,
-        );
-      } else {
-        throw new Error(`Unhandled slot objectType: ${slot.objectType}`);
-      }
-
-      obj.retrograde = retrograde;
-      obj.knownAtStart = isKnown && obj.type !== ObjectType.Comet;
-      objects.push(obj);
-    }
-  }
+    obj.retrograde = spec.retrograde;
+    obj.knownAtStart = spec.knownAtStart && obj.type !== ObjectType.Comet;
+    return obj;
+  });
 
   objects.sort((a, b) => a.orbitRadius - b.orbitRadius);
 
