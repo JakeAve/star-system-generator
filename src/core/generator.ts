@@ -401,28 +401,15 @@ export function makeTerrestrial(
   frostLineAU: number,
   starMass: number,
   luminosity: number,
+  radius: number,
+  // deno-lint-ignore no-unused-vars
+  density: number,
+  mass: number,
+  type: ObjectType,
 ): CelestialObject {
   const id = nextId();
-  const em = config.envelopeModel;
   const tempK = equilibriumTempK(luminosity, orbitAU, config.climate);
 
-  // Insolation-driven envelope retention: hot/close planets are stripped to
-  // rocky; cool planets keep H/He envelopes (low density → sub-Neptune).
-  const pEnvelope = em.floor +
-    (em.ceil - em.floor) /
-      (1 + Math.exp((tempK - em.tMidK) / em.tWidthK));
-  const enveloped = rng.next() < pEnvelope;
-
-  const band = enveloped ? em.enveloped : em.rocky;
-  const radius = enveloped
-    ? rsig(rng.float(band.radius.min, band.radius.max))
-    : rsig(
-      biasedFloat(rng, band.radius.min, band.radius.max, em.rocky.radiusBias),
-    );
-  const density = rng.float(band.density.min, band.density.max);
-  const mass = massFromRadiusDensity(radius, density);
-
-  const type = classifyStructural(radius, density, config.planetClass);
   const orbitPeriod = Math.max(
     1,
     Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -844,6 +831,13 @@ export function generateSolarSystem(
           star.luminosity,
         );
       } else if (slot.objectType === "terrestrial") {
+        const physics = drawBodyPhysics(
+          rng,
+          "terrestrial",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
         obj = makeTerrestrial(
           rng,
           nextId,
@@ -856,6 +850,10 @@ export function generateSolarSystem(
           frostLineAU,
           star.mass,
           star.luminosity,
+          physics.radius,
+          physics.density,
+          physics.mass,
+          physics.resolvedType,
         );
       } else if (effectiveType === ObjectType.GasGiant) {
         obj = makeGasGiant(
