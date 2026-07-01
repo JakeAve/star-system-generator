@@ -1288,6 +1288,43 @@ Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley 
   );
 });
 
+Deno.test("distribution: top-level object type counts stay within a loose band across 300 seeds (two-stage-refactor guard)", () => {
+  const counts: Record<string, number> = {};
+  for (let seed = 1; seed <= 300; seed++) {
+    for (const o of generateSolarSystem({ seed }).objects) {
+      counts[o.type] = (counts[o.type] ?? 0) + 1;
+    }
+  }
+  // Loose ranges reasoning from the pre-refactor distribution test's own
+  // lower bounds (subNepTotal > 100 of just one type over the same 300
+  // seeds) — every type that appears at all should appear well over a dozen
+  // times across 300 systems, and none should vanish entirely.
+  const nonZeroTypes = Object.keys(counts).filter((t) => counts[t] > 0);
+  assert(
+    nonZeroTypes.length >= 5,
+    `expected at least 5 distinct top-level object types across 300 seeds, got ${nonZeroTypes.length}: ${
+      JSON.stringify(counts)
+    }`,
+  );
+  for (
+    const type of [
+      ObjectType.RockyPlanet,
+      ObjectType.SuperEarth,
+      ObjectType.SubNeptune,
+      ObjectType.GasGiant,
+      ObjectType.IceGiant,
+      ObjectType.Asteroid,
+    ] as const
+  ) {
+    assert(
+      (counts[type] ?? 0) > 10,
+      `expected >10 ${type} across 300 seeds, got ${counts[type] ?? 0} (full: ${
+        JSON.stringify(counts)
+      })`,
+    );
+  }
+});
+
 import { assembleBodySpecs } from "./generator.ts";
 
 Deno.test("assembleBodySpecs: returns one BodySpec per body the slot loop would create, each with required fields", () => {
