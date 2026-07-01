@@ -2,6 +2,7 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { M_EARTH_IN_SOLAR } from "./generator.ts";
 import {
   drawDynamicalSpacing,
+  hillMassFactor,
   mutualHillRadius,
   spaceOrbits,
   standardNormal,
@@ -129,4 +130,58 @@ Deno.test("spaceOrbits: a giant opens a much wider gap than a small planet", () 
 Deno.test("spaceOrbits: handles a single body and an empty list", () => {
   assertEquals(spaceOrbits(new RNG(1), [1], 0.3, 1, SPACING_CFG), [0.3]);
   assertEquals(spaceOrbits(new RNG(1), [], 0.3, 1, SPACING_CFG), []);
+});
+
+Deno.test("hillMassFactor: matches the cube-root term inside mutualHillRadius", () => {
+  const cases: Array<[number, number, number, number, number]> = [
+    [1, 1, 1.0, 1.1, 1],
+    [100, 200, 2.0, 3.0, 0.5],
+    [5000, 5000, 0.1, 0.2, 0.1],
+  ];
+  for (const [mi, mo, ai, ao, star] of cases) {
+    const factor = hillMassFactor(mi, mo, star);
+    const expected = mutualHillRadius(mi, mo, ai, ao, star) / ((ai + ao) / 2);
+    assertAlmostEquals(factor, expected, 1e-12);
+  }
+});
+
+Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation)", () => {
+  // Masses/star chosen so delta*c/2 comfortably exceeds 1, forcing k=0.9.
+  const rng = new RNG(11);
+  const masses = [5000, 5000, 5000];
+  const innerEdgeAU = 0.1;
+  const starMassSolar = 0.1;
+  const orbits = spaceOrbits(
+    rng,
+    masses,
+    innerEdgeAU,
+    starMassSolar,
+    SPACING_CFG,
+  );
+
+  // Properties that DO still hold even when the clamp engages.
+  assertEquals(orbits.length, masses.length);
+  for (const a of orbits) {
+    assert(Number.isFinite(a), `orbit ${a} is not finite`);
+  }
+  for (let i = 1; i < orbits.length; i++) {
+    assert(orbits[i] > orbits[i - 1], `orbit ${i} not greater than ${i - 1}`);
+  }
+
+  // Known limitation (deferred to spacer integration, not desired final
+  // behavior): once k is clamped to 0.9, the realized mutual-Hill separation
+  // of the clamped pair can fall BELOW floorMutualHill. This test pins that
+  // clamp behavior so a future fix is a deliberate, visible change.
+  const rh = mutualHillRadius(
+    masses[0],
+    masses[1],
+    orbits[0],
+    orbits[1],
+    starMassSolar,
+  );
+  const realizedSpacingInMutualHill = (orbits[1] - orbits[0]) / rh;
+  assert(
+    realizedSpacingInMutualHill < SPACING_CFG.floorMutualHill,
+    `expected clamp to undershoot the floor, got ${realizedSpacingInMutualHill}`,
+  );
 });
