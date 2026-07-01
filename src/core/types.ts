@@ -47,6 +47,26 @@ export enum ArchitectureClass {
   Mixed = "mixed",
 }
 
+/**
+ * One mode of the (μ, σ) hyper-distribution: μ/σ govern the multiplicative
+ * log-radius walk in buildRadiusChain (see massArchitecture.ts). weight is
+ * relative (need not sum to 1) — drawMassArchitectureParams normalizes.
+ */
+export interface MassArchitectureMode {
+  weight: number;
+  mu: number;
+  sigma: number;
+}
+
+export interface MassArchitectureConfig {
+  /** First (innermost) planet's radius draw range, R⊕. */
+  baseRadiusRange: { min: number; max: number };
+  /** Discrete hyper-distribution over (μ, σ); tuned in Task 8 to the class-rate target. */
+  hyperModes: MassArchitectureMode[];
+  /** Every chain radius is clamped to this band (rocky ↔ sub-Neptune continuum). */
+  radiusClamp: { min: number; max: number };
+}
+
 export enum SpectralType {
   A = "A",
   B = "B",
