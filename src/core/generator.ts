@@ -475,14 +475,13 @@ function makeGasGiant(
   frostLineAU: number,
   starMass: number,
   starLuminosity: number,
+  radius: number,
+  // deno-lint-ignore no-unused-vars
+  density: number,
+  mass: number,
+  type: ObjectType,
 ): CelestialObject {
   const id = nextId();
-  const rr = config.radiusRanges.gasGiant;
-  const dr = config.densityRanges.gasGiant;
-  const radius = rsig(rng.float(rr.min, rr.max));
-  const density = rng.float(dr.min, dr.max);
-  const mass = massFromRadiusDensity(radius, density);
-  const type = classifyStructural(radius, density, config.planetClass);
   const orbitPeriod = Math.max(
     1,
     Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -559,14 +558,13 @@ function makeIceGiant(
   frostLineAU: number,
   starMass: number,
   starLuminosity: number,
+  radius: number,
+  // deno-lint-ignore no-unused-vars
+  density: number,
+  mass: number,
+  type: ObjectType,
 ): CelestialObject {
   const id = nextId();
-  const rr = config.radiusRanges.iceGiant;
-  const dr = config.densityRanges.iceGiant;
-  const radius = rsig(rng.float(rr.min, rr.max));
-  const density = rng.float(dr.min, dr.max);
-  const mass = massFromRadiusDensity(radius, density);
-  const type = classifyStructural(radius, density, config.planetClass);
   const orbitPeriod = Math.max(
     1,
     Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -856,6 +854,13 @@ export function generateSolarSystem(
           physics.resolvedType,
         );
       } else if (effectiveType === ObjectType.GasGiant) {
+        const physics = drawBodyPhysics(
+          rng,
+          "gasGiant",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
         obj = makeGasGiant(
           rng,
           nextId,
@@ -868,8 +873,19 @@ export function generateSolarSystem(
           frostLineAU,
           star.mass,
           star.luminosity,
+          physics.radius,
+          physics.density,
+          physics.mass,
+          physics.resolvedType,
         );
       } else if (effectiveType === ObjectType.IceGiant) {
+        const physics = drawBodyPhysics(
+          rng,
+          "iceGiant",
+          orbitAU,
+          cfg,
+          star.luminosity,
+        );
         obj = makeIceGiant(
           rng,
           nextId,
@@ -882,6 +898,10 @@ export function generateSolarSystem(
           frostLineAU,
           star.mass,
           star.luminosity,
+          physics.radius,
+          physics.density,
+          physics.mass,
+          physics.resolvedType,
         );
       } else if (effectiveType === ObjectType.Comet) {
         obj = makeComet(

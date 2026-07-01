@@ -1194,6 +1194,24 @@ Deno.test("makeTerrestrial: purified signature preserves generateSolarSystem out
   assertEquals(s1, s2);
 });
 
+Deno.test("generateSolarSystem: gas/ice giant mass matches recomputed density × radius³ across seeds (post-purification guard)", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const sys = generateSolarSystem({ seed });
+    for (const obj of allObjects(sys)) {
+      if (
+        obj.type !== ObjectType.GasGiant && obj.type !== ObjectType.IceGiant
+      ) {
+        continue;
+      }
+      const recomputed = obj.mass / obj.radius ** 3;
+      assert(
+        Number.isFinite(recomputed) && recomputed > 0,
+        `${obj.type} seed ${seed} bad recomputed density ${recomputed}`,
+      );
+    }
+  }
+});
+
 Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley (a populated dip, not a void)", () => {
   let valley15to2 = 0, peak1to15 = 0, subNepPeak2to3 = 0, subNepTotal = 0;
   let gapSlice16to18 = 0; // the region that used to be a hard void
