@@ -521,6 +521,24 @@ export function assembleBodySpecs(
   let iceGiantIdx = 0;
   let cometIdx = 0;
 
+  const overrides = profile.baseSequenceOverrides ?? {};
+  const moonsRange = overrides.moonsRange ?? { min: 0, max: 0 };
+  const waterBonus = overrides.waterBonus ?? 0;
+  let knownRemainingBase = overrides.knownCount ?? 0;
+
+  const baseSpecs = assembleBaseSequence(rng, star, cfg).map((spec) => {
+    const isKnown = knownRemainingBase > 0;
+    if (isKnown) knownRemainingBase--;
+    return {
+      ...spec,
+      moonCount: rng.int(moonsRange.min, moonsRange.max),
+      waterBonus,
+      knownAtStart: isKnown,
+      index: planetIdx++,
+    };
+  });
+  specs.push(...baseSpecs);
+
   for (const slot of profile.slots) {
     if (slot.probability !== undefined && rng.next() > slot.probability) {
       continue;
@@ -580,20 +598,6 @@ export function assembleBodySpecs(
         density = rng.float(dr.min, dr.max);
         mass = massFromRadiusDensity(radius, density);
         index = asteroidIdx++;
-      } else if (slot.objectType === "terrestrial") {
-        population = "terrestrial";
-        const physics = drawBodyPhysics(
-          rng,
-          "terrestrial",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        radius = physics.radius;
-        density = physics.density;
-        mass = physics.mass;
-        resolvedType = physics.resolvedType;
-        index = planetIdx++;
       } else if (effectiveType === ObjectType.GasGiant) {
         population = "gasGiant";
         const physics = drawBodyPhysics(
