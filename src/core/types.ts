@@ -40,6 +40,13 @@ export enum MigrationArchetype {
   CompactMultiplanet = "compactMultiplanet",
 }
 
+export enum ArchitectureClass {
+  Similar = "similar",
+  Ordered = "ordered",
+  AntiOrdered = "antiOrdered",
+  Mixed = "mixed",
+}
+
 export enum SpectralType {
   A = "A",
   B = "B",
