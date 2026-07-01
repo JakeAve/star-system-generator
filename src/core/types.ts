@@ -241,6 +241,17 @@ export interface GeneratorConfig {
   /** Distance band (fraction of parent Hill radius) for captured moons */
   capturedMoonHillRange: { min: number; max: number };
   tidalLockThresholdDays: { planet: number; moon: number };
+  /**
+   * Mutual-Hill-radius spacing between adjacent major bodies. Δ is the number of
+   * mutual Hill radii between neighbours; the observed exoplanet distribution
+   * peaks near 12, averages ~21.7 with σ≈9.5, and has a dynamical-stability
+   * floor near 10. See docs/research/2026-06-29-generator-realism-assessment.md.
+   */
+  dynamicalSpacing: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  };
   /** "Low" orbit altitude as a fraction of the body's radius above its surface. */
   lowOrbitAltitudeFraction: number;
   /** Equilibrium-temperature model + climate-band thresholds (K). */

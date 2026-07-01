@@ -44,3 +44,17 @@ Deno.test("resolveConfig keeps top-level scalar override and passes seed through
     DEFAULT_CONFIG.resourceWeights[ObjectType.RockyPlanet],
   );
 });
+
+Deno.test("resolveConfig: dynamicalSpacing defaults are present", () => {
+  const cfg = resolveConfig();
+  assertEquals(cfg.dynamicalSpacing.floorMutualHill, 10);
+  assertEquals(cfg.dynamicalSpacing.meanMutualHill, 21.7);
+  assertEquals(cfg.dynamicalSpacing.sigmaMutualHill, 9.5);
+});
+
+Deno.test("resolveConfig: dynamicalSpacing is overridable", () => {
+  const cfg = resolveConfig({ dynamicalSpacing: { meanMutualHill: 15 } });
+  assertEquals(cfg.dynamicalSpacing.meanMutualHill, 15);
+  // untouched siblings keep defaults
+  assertEquals(cfg.dynamicalSpacing.floorMutualHill, 10);
+});
