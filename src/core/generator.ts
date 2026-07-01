@@ -287,6 +287,108 @@ function biasedFloat(rng: RNG, min: number, max: number, bias: number): number {
   return min + (max - min) * Math.pow(rng.next(), bias);
 }
 
+/**
+ * Everything Stage A (assembly) decides about one body before Stage B
+ * (the builder) runs. Builders receive a BodySpec instead of drawing their
+ * own orbit/physics — see docs/superpowers/specs/2026-06-30-emergent-mass-architecture-spacing-design.md.
+ */
+export interface BodySpec {
+  population: "terrestrial" | "gasGiant" | "iceGiant" | "asteroid" | "comet";
+  /** Final structural/object type — decided in Stage A (classifyStructural or the dwarf roll). */
+  resolvedType: ObjectType;
+  orbitAU: number;
+  radius: number;
+  density: number;
+  mass: number;
+  eccentricity: number;
+  retrograde: boolean;
+  moonCount: number;
+  captureProbability: number;
+  knownAtStart: boolean;
+  waterBonus: number;
+  /** Per-population naming index, assigned in Stage A in creation order. */
+  index: number;
+}
+
+/**
+ * Draws radius/density/mass (and, where the builder decides it inline today,
+ * the resolved ObjectType) for one body, in the exact RNG-call order the
+ * current inline builder code uses. This is the physics half of what will
+ * become Stage A; it does not draw orbit, eccentricity, retrograde, moon
+ * count, or the dwarf-planet roll — those stay at the call site until Task 5.
+ */
+export function drawBodyPhysics(
+  rng: RNG,
+  population: BodySpec["population"],
+  orbitAU: number,
+  config: GeneratorConfig,
+  starLuminosity: number,
+): { radius: number; density: number; mass: number; resolvedType: ObjectType } {
+  if (population === "terrestrial") {
+    const em = config.envelopeModel;
+    const tempK = equilibriumTempK(starLuminosity, orbitAU, config.climate);
+    const pEnvelope = em.floor +
+      (em.ceil - em.floor) /
+        (1 + Math.exp((tempK - em.tMidK) / em.tWidthK));
+    const enveloped = rng.next() < pEnvelope;
+    const band = enveloped ? em.enveloped : em.rocky;
+    const radius = enveloped
+      ? rsig(rng.float(band.radius.min, band.radius.max))
+      : rsig(
+        biasedFloat(rng, band.radius.min, band.radius.max, em.rocky.radiusBias),
+      );
+    const density = rng.float(band.density.min, band.density.max);
+    const mass = massFromRadiusDensity(radius, density);
+    const resolvedType = classifyStructural(
+      radius,
+      density,
+      config.planetClass,
+    );
+    return { radius, density, mass, resolvedType };
+  }
+  if (population === "gasGiant") {
+    const rr = config.radiusRanges.gasGiant;
+    const dr = config.densityRanges.gasGiant;
+    const radius = rsig(rng.float(rr.min, rr.max));
+    const density = rng.float(dr.min, dr.max);
+    const mass = massFromRadiusDensity(radius, density);
+    const resolvedType = classifyStructural(
+      radius,
+      density,
+      config.planetClass,
+    );
+    return { radius, density, mass, resolvedType };
+  }
+  if (population === "iceGiant") {
+    const rr = config.radiusRanges.iceGiant;
+    const dr = config.densityRanges.iceGiant;
+    const radius = rsig(rng.float(rr.min, rr.max));
+    const density = rng.float(dr.min, dr.max);
+    const mass = massFromRadiusDensity(radius, density);
+    const resolvedType = classifyStructural(
+      radius,
+      density,
+      config.planetClass,
+    );
+    return { radius, density, mass, resolvedType };
+  }
+  if (population === "asteroid") {
+    const rr = config.radiusRanges.asteroid;
+    const dr = config.densityRanges.asteroid;
+    const radius = rsig(rng.float(rr.min, rr.max));
+    const density = rng.float(dr.min, dr.max);
+    const mass = massFromRadiusDensity(radius, density);
+    return { radius, density, mass, resolvedType: ObjectType.Asteroid };
+  }
+  // comet
+  const rr = config.radiusRanges.comet;
+  const dr = config.densityRanges.comet;
+  const radius = rsig(rng.float(rr.min, rr.max));
+  const density = rng.float(dr.min, dr.max);
+  const mass = massFromRadiusDensity(radius, density);
+  return { radius, density, mass, resolvedType: ObjectType.Comet };
+}
+
 export function makeTerrestrial(
   rng: RNG,
   nextId: () => string,

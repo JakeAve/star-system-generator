@@ -3,6 +3,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { RNG } from "./rng.ts";
 import {
+  drawBodyPhysics,
   M_EARTH_IN_SOLAR,
   makeMoon,
   massFromRadiusDensity,
@@ -76,6 +77,79 @@ import {
   ObjectType,
   Resource,
 } from "./types.ts";
+
+Deno.test("drawBodyPhysics: terrestrial draw is deterministic for a fixed seed", () => {
+  const a = drawBodyPhysics(
+    new RNG(555),
+    "terrestrial",
+    1.0,
+    DEFAULT_CONFIG,
+    1,
+  );
+  const b = drawBodyPhysics(
+    new RNG(555),
+    "terrestrial",
+    1.0,
+    DEFAULT_CONFIG,
+    1,
+  );
+  assertEquals(a, b);
+});
+
+Deno.test("drawBodyPhysics: terrestrial matches the values makeTerrestrial currently derives", () => {
+  // Same seed, same orbit/luminosity: the helper's radius/density/mass and
+  // resolvedType must equal what makeTerrestrial (today's inline code)
+  // returns for radius/density/mass and type.
+  const rng1 = new RNG(777);
+  const body = makeTerrestrial(
+    rng1,
+    () => "x",
+    1.0,
+    0,
+    0.02,
+    0,
+    0,
+    DEFAULT_CONFIG,
+    2.7,
+    1,
+    1,
+  );
+  const rng2 = new RNG(777);
+  const spec = drawBodyPhysics(rng2, "terrestrial", 1.0, DEFAULT_CONFIG, 1);
+  assertEquals(spec.radius, body.radius);
+  assertEquals(spec.mass, body.mass);
+  assertEquals(spec.resolvedType, body.type);
+});
+
+Deno.test("drawBodyPhysics: gasGiant/iceGiant/asteroid/comet each return finite positive radius/density/mass", () => {
+  for (
+    const population of ["gasGiant", "iceGiant", "asteroid", "comet"] as const
+  ) {
+    const rng = new RNG(42);
+    const spec = drawBodyPhysics(rng, population, 5.0, DEFAULT_CONFIG, 1);
+    assert(
+      spec.radius > 0 && Number.isFinite(spec.radius),
+      `${population} radius`,
+    );
+    assert(
+      spec.density > 0 && Number.isFinite(spec.density),
+      `${population} density`,
+    );
+    assert(spec.mass > 0 && Number.isFinite(spec.mass), `${population} mass`);
+  }
+});
+
+Deno.test("drawBodyPhysics: asteroid always resolves to ObjectType.Asteroid (dwarf roll is not its job)", () => {
+  const rng = new RNG(1);
+  const spec = drawBodyPhysics(rng, "asteroid", 2.7, DEFAULT_CONFIG, 1);
+  assertEquals(spec.resolvedType, ObjectType.Asteroid);
+});
+
+Deno.test("drawBodyPhysics: comet always resolves to ObjectType.Comet", () => {
+  const rng = new RNG(1);
+  const spec = drawBodyPhysics(rng, "comet", 10.0, DEFAULT_CONFIG, 1);
+  assertEquals(spec.resolvedType, ObjectType.Comet);
+});
 
 Deno.test("config: all ObjectTypes have resource weights", () => {
   for (const type of Object.values(ObjectType)) {
