@@ -302,19 +302,8 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       weight: { M: 1, K: 3, G: 4, F: 3, A: 3, B: 3, O: 3 },
       description:
         "Dynamically cold — gas giants stayed outer, inner system undisturbed.",
+      baseSequenceOverrides: { moonsRange: { min: 0, max: 2 } },
       slots: [
-        {
-          objectType: "terrestrial",
-          countRange: { min: 1, max: 4 },
-          auRange: { min: 0.15, max: 0.8 },
-          moonsRange: { min: 0, max: 2 },
-        },
-        {
-          objectType: "terrestrial",
-          countRange: { min: 1, max: 2 },
-          auRange: { min: 0.85, max: 1.25 },
-          moonsRange: { min: 0, max: 2 },
-        },
         {
           objectType: ObjectType.Asteroid,
           countRange: { min: 5, max: 15 },
@@ -354,13 +343,8 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       weight: { M: 0, K: 2, G: 3, F: 4, A: 4, B: 4, O: 4 },
       description:
         "Warm Jupiter — gas giant stalled mid-system, inner planets scarce.",
+      baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
       slots: [
-        {
-          objectType: "terrestrial",
-          countRange: { min: 0, max: 1 },
-          auRange: { min: 0.15, max: 0.8 },
-          moonsRange: { min: 0, max: 1 },
-        },
         // Primary warm Jupiter: eccentric from the gravitational chaos that moved it
         {
           objectType: ObjectType.GasGiant,
@@ -404,6 +388,7 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       weight: { M: 0, K: 1, G: 2, F: 3, A: 3, B: 3, O: 3 },
       description:
         "Hot Jupiter — completed migration to <0.1 AU, inner system cleared.",
+      baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
       slots: [
         // Tidally circularised primary; any moons are likely captured
         {
@@ -449,21 +434,11 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       weight: { M: 0, K: 3, G: 4, F: 2, A: 2, B: 2, O: 2 },
       description:
         "Grand Tack — giant migrated in then reversed, inner worlds water-enriched.",
+      baseSequenceOverrides: {
+        moonsRange: { min: 0, max: 2 },
+        waterBonus: 0.25,
+      },
       slots: [
-        {
-          objectType: "terrestrial",
-          countRange: { min: 1, max: 4 },
-          auRange: { min: 0.15, max: 0.8 },
-          moonsRange: { min: 0, max: 2 },
-          waterBonus: 0.25,
-        },
-        {
-          objectType: "terrestrial",
-          countRange: { min: 1, max: 2 },
-          auRange: { min: 0.85, max: 1.25 },
-          moonsRange: { min: 0, max: 2 },
-          waterBonus: 0.25,
-        },
         // Dense asteroid belt stirred by the tack
         {
           objectType: ObjectType.Asteroid,
@@ -511,16 +486,11 @@ export const ARCHETYPE_PROFILES: Record<MigrationArchetype, ArchetypeProfile> =
       weight: { M: 5, K: 3, G: 1, F: 0, A: 0, B: 0, O: 0 },
       description:
         "Compact multiplanet — no migration, tight super-Earth system (TRAPPIST-1 type).",
+      baseSequenceOverrides: {
+        moonsRange: { min: 0, max: 0 },
+        waterBonus: 0.25,
+      },
       slots: [
-        // Resonant spacing: each planet ~1.3–1.6× the previous planet's orbit
-        {
-          objectType: "terrestrial",
-          countRange: { min: 4, max: 8 },
-          auRange: { min: 0.04, max: 2.0 },
-          moonsRange: { min: 0, max: 0 },
-          resonantSpacing: { min: 1.3, max: 1.6 },
-          waterBonus: 0.25,
-        },
         {
           objectType: ObjectType.GasGiant,
           countRange: { min: 0, max: 1 },
@@ -570,6 +540,31 @@ const DYNAMICAL_SPACING = {
   sigmaMutualHill: 9.5,
 };
 
+// ── Base sequence (emergent terrestrial mass architecture) ─────────────────────
+const BASE_SEQUENCE_CONFIG: GeneratorConfig["baseSequence"] = {
+  countRangeBySpectralType: {
+    [SpectralType.M]: { min: 3, max: 8 },
+    [SpectralType.K]: { min: 2, max: 6 },
+    [SpectralType.G]: { min: 1, max: 5 },
+    [SpectralType.F]: { min: 1, max: 4 },
+    [SpectralType.A]: { min: 0, max: 3 },
+    [SpectralType.B]: { min: 0, max: 2 },
+    [SpectralType.O]: { min: 0, max: 1 },
+  },
+  innerEdgeHzRange: { min: 0.03, max: 0.15 },
+  massArchitecture: {
+    baseRadiusRange: { min: 0.4, max: 1.6 },
+    // Initial guess — tuned against the 500-system batch test in a later task.
+    hyperModes: [
+      { weight: 80, mu: 0, sigma: 0.05 },
+      { weight: 8, mu: 0, sigma: 0.35 },
+      { weight: 8, mu: -0.15, sigma: 0.08 },
+      { weight: 1.5, mu: 0.15, sigma: 0.08 },
+    ],
+    radiusClamp: { min: 0.38, max: 3.8 },
+  },
+};
+
 // ── DEFAULT_CONFIG ────────────────────────────────────────────────────────────
 
 export const DEFAULT_CONFIG: GeneratorConfig = {
@@ -595,6 +590,7 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   capturedMoonHillRange: { min: 0.30, max: 0.60 },
   tidalLockThresholdDays: { planet: 10, moon: 80 },
   dynamicalSpacing: DYNAMICAL_SPACING,
+  baseSequence: BASE_SEQUENCE_CONFIG,
   lowOrbitAltitudeFraction: 0.05,
   climate: CLIMATE,
   planetClass: PLANET_CLASS,

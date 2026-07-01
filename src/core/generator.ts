@@ -420,19 +420,11 @@ export function assembleBodySpecs(
 
     const count = rng.int(slot.countRange.min, slot.countRange.max);
     let knownRemaining = slot.knownCount ?? 0;
-    let prevAU = slot.auRange.min * star.habitableZoneAU;
 
     for (let i = 0; i < count; i++) {
       const hz = star.habitableZoneAU;
 
-      let orbitAU: number;
-      if (slot.resonantSpacing) {
-        orbitAU = i === 0 ? prevAU : prevAU *
-          rng.float(slot.resonantSpacing.min, slot.resonantSpacing.max);
-        prevAU = orbitAU;
-      } else {
-        orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
-      }
+      const orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
 
       const effectiveType = slot.objectType === "terrestrial"
         ? ObjectType.RockyPlanet
