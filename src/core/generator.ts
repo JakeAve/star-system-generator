@@ -24,6 +24,11 @@ import {
 import { generateName, resetNameCounter, RNG } from "./rng.ts";
 import { pickArchetypeWeights } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
+import { nextSpacedOrbit } from "./spacing.ts";
+import {
+  buildRadiusChain,
+  drawMassArchitectureParams,
+} from "./massArchitecture.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -391,6 +396,109 @@ export function drawBodyPhysics(
 }
 
 /**
+ * Draws density/mass/resolvedType for a terrestrial planet whose radius is
+ * already fixed (by the mass-architecture chain). Reuses the Axis-1
+ * insolation/envelope model, but the insolation anchor is `anchorOrbitAU` —
+ * the inner neighbour's already-placed orbit, not this planet's own orbit —
+ * so mass can be decided before the spacing pass has placed this planet
+ * (see design doc §"Composition & mass per planet" for why).
+ */
+export function drawTerrestrialComposition(
+  rng: RNG,
+  radius: number,
+  anchorOrbitAU: number,
+  config: GeneratorConfig,
+  starLuminosity: number,
+): { density: number; mass: number; resolvedType: ObjectType } {
+  const em = config.envelopeModel;
+  const tempK = equilibriumTempK(starLuminosity, anchorOrbitAU, config.climate);
+  const pEnvelope = em.floor +
+    (em.ceil - em.floor) / (1 + Math.exp((tempK - em.tMidK) / em.tWidthK));
+  const enveloped = rng.next() < pEnvelope;
+  const band = enveloped ? em.enveloped : em.rocky;
+  const density = rng.float(band.density.min, band.density.max);
+  const mass = massFromRadiusDensity(radius, density);
+  const resolvedType = classifyStructural(radius, density, config.planetClass);
+  return { density, mass, resolvedType };
+}
+
+/**
+ * Stage A.1/A.2/A.3/A.5 (design doc): draws the system-wide terrestrial
+ * base sequence — inner edge, planet count, a (μ,σ) radius chain, and
+ * composition+orbit interleaved inside-out (composition for planet i is
+ * anchored on planet i-1's already-placed orbit; that orbit and planet i's
+ * mass then feed nextSpacedOrbit to place planet i's own orbit). Does not
+ * apply archetype-specific eccentricity/retrograde/moon/water overrides —
+ * the caller (assembleBodySpecs) applies those uniformly across the
+ * returned sequence. Returns [] if the star's count draw is 0.
+ */
+export function assembleBaseSequence(
+  rng: RNG,
+  star: Star,
+  cfg: GeneratorConfig,
+): BodySpec[] {
+  const bs = cfg.baseSequence;
+  const countRange = bs.countRangeBySpectralType[star.spectralType];
+  const count = rng.int(countRange.min, countRange.max);
+  if (count === 0) return [];
+
+  const innerEdgeAU =
+    rng.float(bs.innerEdgeHzRange.min, bs.innerEdgeHzRange.max) *
+    star.habitableZoneAU;
+  const ma = bs.massArchitecture;
+  const { mu, sigma } = drawMassArchitectureParams(rng, ma);
+  const r0 = rng.float(ma.baseRadiusRange.min, ma.baseRadiusRange.max);
+  const radii = buildRadiusChain(rng, r0, mu, sigma, count, ma.radiusClamp);
+
+  const specs: BodySpec[] = [];
+  let orbitAU = innerEdgeAU;
+  let prevMass = 0;
+  for (let i = 0; i < count; i++) {
+    const anchorAU = i === 0 ? orbitAU : orbitAU;
+    const comp = drawTerrestrialComposition(
+      rng,
+      radii[i],
+      anchorAU,
+      cfg,
+      star.luminosity,
+    );
+    if (i > 0) {
+      orbitAU = nextSpacedOrbit(
+        rng,
+        prevMass,
+        comp.mass,
+        orbitAU,
+        star.mass,
+        cfg.dynamicalSpacing,
+      );
+    }
+    const ecc = r3(
+      drawEccentricity(rng, cfg.eccentricityDefaults[ObjectType.RockyPlanet]),
+    );
+    const retrograde =
+      rng.next() < cfg.retrogradeDefaults[ObjectType.RockyPlanet];
+    specs.push({
+      population: "terrestrial",
+      resolvedType: comp.resolvedType,
+      orbitAU,
+      radius: radii[i],
+      density: comp.density,
+      mass: comp.mass,
+      eccentricity: ecc,
+      retrograde,
+      moonCount: 0,
+      captureProbability:
+        cfg.captureProbabilityDefaults[ObjectType.RockyPlanet],
+      knownAtStart: false,
+      waterBonus: 0,
+      index: i,
+    });
+    prevMass = comp.mass;
+  }
+  return specs;
+}
+
+/**
  * Stage A: draws every RNG value each body in this archetype's slots needs —
  * orbit placement, eccentricity, retrograde, moon count, capture probability,
  * the dwarf-planet roll, and physics — producing an ordered BodySpec[] in
@@ -413,6 +521,24 @@ export function assembleBodySpecs(
   let iceGiantIdx = 0;
   let cometIdx = 0;
 
+  const overrides = profile.baseSequenceOverrides ?? {};
+  const moonsRange = overrides.moonsRange ?? { min: 0, max: 0 };
+  const waterBonus = overrides.waterBonus ?? 0;
+  let knownRemainingBase = overrides.knownCount ?? 0;
+
+  const baseSpecs = assembleBaseSequence(rng, star, cfg).map((spec) => {
+    const isKnown = knownRemainingBase > 0;
+    if (isKnown) knownRemainingBase--;
+    return {
+      ...spec,
+      moonCount: rng.int(moonsRange.min, moonsRange.max),
+      waterBonus,
+      knownAtStart: isKnown,
+      index: planetIdx++,
+    };
+  });
+  specs.push(...baseSpecs);
+
   for (const slot of profile.slots) {
     if (slot.probability !== undefined && rng.next() > slot.probability) {
       continue;
@@ -420,19 +546,11 @@ export function assembleBodySpecs(
 
     const count = rng.int(slot.countRange.min, slot.countRange.max);
     let knownRemaining = slot.knownCount ?? 0;
-    let prevAU = slot.auRange.min * star.habitableZoneAU;
 
     for (let i = 0; i < count; i++) {
       const hz = star.habitableZoneAU;
 
-      let orbitAU: number;
-      if (slot.resonantSpacing) {
-        orbitAU = i === 0 ? prevAU : prevAU *
-          rng.float(slot.resonantSpacing.min, slot.resonantSpacing.max);
-        prevAU = orbitAU;
-      } else {
-        orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
-      }
+      const orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
 
       const effectiveType = slot.objectType === "terrestrial"
         ? ObjectType.RockyPlanet
@@ -480,20 +598,6 @@ export function assembleBodySpecs(
         density = rng.float(dr.min, dr.max);
         mass = massFromRadiusDensity(radius, density);
         index = asteroidIdx++;
-      } else if (slot.objectType === "terrestrial") {
-        population = "terrestrial";
-        const physics = drawBodyPhysics(
-          rng,
-          "terrestrial",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        radius = physics.radius;
-        density = physics.density;
-        mass = physics.mass;
-        resolvedType = physics.resolvedType;
-        index = planetIdx++;
       } else if (effectiveType === ObjectType.GasGiant) {
         population = "gasGiant";
         const physics = drawBodyPhysics(

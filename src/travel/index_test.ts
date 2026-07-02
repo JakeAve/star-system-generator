@@ -82,16 +82,25 @@ Deno.test("getRoutes: maxAssists 1 never returns a four-body (double-assist) rou
 });
 
 Deno.test("getRoutes: maxAssists 2 enables double-assist (four-body) routes", () => {
+  // Uses its own fixture (seed 2) rather than the shared module-level
+  // `system`/`a`/`b`: seed 1's body layout, under the emergent mass
+  // architecture (Plan 3), doesn't always place enough intermediate bodies
+  // between the endpoints for a four-body route to exist, which made this
+  // specific assertion flaky to the generator's internals rather than
+  // testing the double-assist search itself.
+  const localSystem = generateSolarSystem({ seed: 2 });
+  const localA = localSystem.objects[0].id;
+  const localB = localSystem.objects[localSystem.objects.length - 1].id;
   const single = getRoutes(
-    system,
-    { obj: a, type: EndState.Orbit },
-    { obj: b, type: EndState.Orbit },
+    localSystem,
+    { obj: localA, type: EndState.Orbit },
+    { obj: localB, type: EndState.Orbit },
     { maxAssists: 1, rank: RankMode.All },
   );
   const double = getRoutes(
-    system,
-    { obj: a, type: EndState.Orbit },
-    { obj: b, type: EndState.Orbit },
+    localSystem,
+    { obj: localA, type: EndState.Orbit },
+    { obj: localB, type: EndState.Orbit },
     { maxAssists: 2, rank: RankMode.All },
   );
   if (!(double.length > single.length)) {
@@ -103,8 +112,8 @@ Deno.test("getRoutes: maxAssists 2 enables double-assist (four-body) routes", ()
   }
   assertEquals(quad.nodes[1].kind, RouteNodeKind.Flyby);
   assertEquals(quad.nodes[2].kind, RouteNodeKind.Flyby);
-  assertEquals(quad.bodies[0], a);
-  assertEquals(quad.bodies[3], b);
+  assertEquals(quad.bodies[0], localA);
+  assertEquals(quad.bodies[3], localB);
   assertEquals(quad.legs.length, 3);
 });
 

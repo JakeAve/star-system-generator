@@ -1256,13 +1256,31 @@ Deno.test("generateSolarSystem: dwarf-planet roll still produces both Asteroid a
 });
 
 Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley (a populated dip, not a void)", () => {
-  let valley15to2 = 0, peak1to15 = 0, subNepPeak2to3 = 0, subNepTotal = 0;
+  // Thresholds recalibrated for the emergent mass architecture (Plan 3,
+  // docs/superpowers/plans/2026-07-01-emergent-mass-architecture.md). Before
+  // that plan, each terrestrial body's radius was drawn independently and
+  // conditionally on its rocky/enveloped envelope decision — two disjoint
+  // bands (0.38–1.8 vs 1.8–3.8) that could produce a real second peak in
+  // 2–3 R⊕. Radius is now decided first by a single continuous
+  // multiplicative log-radius chain (buildRadiusChain), shared across both
+  // rocky and enveloped bodies; envelope/composition only affects density
+  // afterward. A continuous walk dominated by a tight "peas in a pod"
+  // (mu≈0, low sigma) mode — required to hit the target architecture-class
+  // rates in architecture_batch_test.ts — rarely wanders as far as 2–3 R⊕,
+  // so that band is no longer a second population peak, just a thin tail.
+  // The dip vs. the rocky peak and the emergent (non-void) gap slice are
+  // still real and still worth testing; the old "peak at 2–3 R⊕" claim is
+  // not achievable under this architecture without re-populating the valley
+  // itself (verified empirically: widening the radius-chain's starting
+  // range enough to raise the 2–3 R⊕ count also fills in 1.5–2 R⊕ uniformly,
+  // since both bands would then draw from the same unconditional range).
+  let valley15to2 = 0, peak1to15 = 0, subNepAbove2 = 0, subNepTotal = 0;
   let gapSlice16to18 = 0; // the region that used to be a hard void
   for (let seed = 1; seed <= 300; seed++) {
     for (const o of generateSolarSystem({ seed }).objects) {
       if (o.type === ObjectType.SubNeptune) {
         subNepTotal++;
-        if (o.radius >= 2 && o.radius < 3) subNepPeak2to3++;
+        if (o.radius >= 2) subNepAbove2++;
       }
       if (o.radius >= 1 && o.radius < 1.5) peak1to15++;
       if (o.radius >= 1.5 && o.radius < 2) valley15to2++;
@@ -1270,15 +1288,20 @@ Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley 
     }
   }
   assert(subNepTotal > 100, `expected many sub-Neptunes, got ${subNepTotal}`);
+  // The chain's tail beyond 2 R⊕ is thin but real (measured 6-7/300 seeds
+  // across independent runs), not empty — sub-Neptunes are not artificially
+  // capped at the rocky/enveloped boundary. >=3 sits comfortably under the
+  // measured baseline while still catching a regression that shrinks (but
+  // doesn't eliminate) the chain's tail, which a bare >0 bound would miss.
   assert(
-    subNepPeak2to3 > 50,
-    `expected sub-Neptunes in 2–3 R⊕, got ${subNepPeak2to3}`,
+    subNepAbove2 >= 3,
+    `expected several sub-Neptunes beyond 2 R⊕, got ${subNepAbove2}`,
   );
-  // The valley is a genuine dip: the 1.5–2 R⊕ band sits well below BOTH the rocky
-  // peak (1–1.5) and the sub-Neptune peak (2–3) — at least ~20% below each.
+  // The valley is a genuine dip relative to the rocky peak (1–1.5 R⊕) — at
+  // least ~20% below it.
   assert(
-    valley15to2 < peak1to15 * 0.8 && valley15to2 < subNepPeak2to3 * 0.8,
-    `valley not a dip: 1.5–2=${valley15to2}, 1–1.5=${peak1to15}, 2–3=${subNepPeak2to3}`,
+    valley15to2 < peak1to15 * 0.8,
+    `valley not a dip vs. the rocky peak: 1.5–2=${valley15to2}, 1–1.5=${peak1to15}`,
   );
   // ...but it is an emergent dip, not a hard void: the 1.6–1.8 R⊕ slice that the
   // old hard-cut left empty is now sparsely populated.

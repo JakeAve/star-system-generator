@@ -40,6 +40,41 @@ export enum MigrationArchetype {
   CompactMultiplanet = "compactMultiplanet",
 }
 
+export enum ArchitectureClass {
+  Similar = "similar",
+  Ordered = "ordered",
+  AntiOrdered = "antiOrdered",
+  Mixed = "mixed",
+}
+
+/**
+ * One mode of the (μ, σ) hyper-distribution: μ/σ govern the multiplicative
+ * log-radius walk in buildRadiusChain (see massArchitecture.ts). weight is
+ * relative (need not sum to 1) — drawMassArchitectureParams normalizes.
+ */
+export interface MassArchitectureMode {
+  weight: number;
+  mu: number;
+  sigma: number;
+}
+
+export interface MassArchitectureConfig {
+  /** First (innermost) planet's radius draw range, R⊕. */
+  baseRadiusRange: { min: number; max: number };
+  /** Discrete hyper-distribution over (μ, σ); tuned in Task 8 to the class-rate target. */
+  hyperModes: MassArchitectureMode[];
+  /** Every chain radius is clamped to this band (rocky ↔ sub-Neptune continuum). */
+  radiusClamp: { min: number; max: number };
+}
+
+export interface BaseSequenceConfig {
+  /** Total terrestrial planet count, star-spectral-type-dependent (M dwarfs skew to more, tighter planets). */
+  countRangeBySpectralType: Record<SpectralType, { min: number; max: number }>;
+  /** Inner-edge orbit, as an hz multiplier (actual AU = value × star.habitableZoneAU). */
+  innerEdgeHzRange: { min: number; max: number };
+  massArchitecture: MassArchitectureConfig;
+}
+
 export enum SpectralType {
   A = "A",
   B = "B",
@@ -164,18 +199,23 @@ export interface GenerationSlot {
   dwarfPlanetChance?: number;
   /** Chance this entire slot fires; default 1.0 (always) */
   probability?: number;
-  /**
-   * Resonant orbit spacing: each successive planet's AU = previous × random(min, max).
-   * When set, auRange.min is the first planet's starting AU (hz multiplier);
-   * auRange.max is unused.
-   */
-  resonantSpacing?: { min: number; max: number };
 }
 
 export interface ArchetypeProfile {
   weight: Partial<Record<SpectralType, number>>;
   description: string;
   slots: GenerationSlot[];
+  /**
+   * Applied uniformly to every base-sequence terrestrial planet this
+   * archetype generates (in place of the old per-slot waterBonus/moonsRange/
+   * knownCount, now that terrestrials are a single system-level sequence
+   * rather than per-archetype slots). Omitted fields default to 0 / {0,0} / 0.
+   */
+  baseSequenceOverrides?: {
+    waterBonus?: number;
+    moonsRange?: { min: number; max: number };
+    knownCount?: number;
+  };
 }
 
 export type DeepPartial<T> = {
@@ -252,6 +292,7 @@ export interface GeneratorConfig {
     meanMutualHill: number;
     sigmaMutualHill: number;
   };
+  baseSequence: BaseSequenceConfig;
   /** "Low" orbit altitude as a fraction of the body's radius above its surface. */
   lowOrbitAltitudeFraction: number;
   /** Equilibrium-temperature model + climate-band thresholds (K). */

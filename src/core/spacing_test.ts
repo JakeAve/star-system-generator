@@ -4,6 +4,7 @@ import {
   drawDynamicalSpacing,
   hillMassFactor,
   mutualHillRadius,
+  nextSpacedOrbit,
   spaceOrbits,
   standardNormal,
 } from "./spacing.ts";
@@ -184,4 +185,37 @@ Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation
     realizedSpacingInMutualHill < SPACING_CFG.floorMutualHill,
     `expected clamp to undershoot the floor, got ${realizedSpacingInMutualHill}`,
   );
+});
+
+Deno.test("nextSpacedOrbit: matches spaceOrbits' per-step output exactly (same RNG draw)", () => {
+  const masses = [1, 2, 5];
+  const rngA = new RNG(11);
+  const viaSpaceOrbits = spaceOrbits(rngA, masses, 0.1, 1, SPACING_CFG);
+
+  const rngB = new RNG(11);
+  const step1 = nextSpacedOrbit(
+    rngB,
+    masses[0],
+    masses[1],
+    0.1,
+    1,
+    SPACING_CFG,
+  );
+  const step2 = nextSpacedOrbit(
+    rngB,
+    masses[1],
+    masses[2],
+    step1,
+    1,
+    SPACING_CFG,
+  );
+
+  assertAlmostEquals(step1, viaSpaceOrbits[1], 1e-12);
+  assertAlmostEquals(step2, viaSpaceOrbits[2], 1e-12);
+});
+
+Deno.test("nextSpacedOrbit: outer orbit is always greater than inner", () => {
+  const rng = new RNG(21);
+  const next = nextSpacedOrbit(rng, 1, 1, 1.0, 1, SPACING_CFG);
+  assert(next > 1.0, `expected outer orbit > 1.0 AU, got ${next}`);
 });
