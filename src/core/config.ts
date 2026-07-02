@@ -556,12 +556,12 @@ const BASE_SEQUENCE_CONFIG: GeneratorConfig["baseSequence"] = {
     baseRadiusRange: { min: 0.4, max: 1.6 },
     // Initial guess — tuned against the 500-system batch test in a later task.
     hyperModes: [
-      { weight: 80, mu: 0, sigma: 0.05 },
-      { weight: 8, mu: 0, sigma: 0.35 },
-      { weight: 8, mu: -0.15, sigma: 0.08 },
-      { weight: 1.5, mu: 0.15, sigma: 0.08 },
+      { weight: 84, mu: 0, sigma: 0.05 },
+      { weight: 16, mu: -0.6, sigma: 1.2 },
+      { weight: 0.5, mu: -0.15, sigma: 0.08 },
+      { weight: 0.1, mu: 0.15, sigma: 0.08 },
     ],
-    radiusClamp: { min: 0.38, max: 3.8 },
+    radiusClamp: { min: 0.38, max: 3.79 },
   },
 };
 
