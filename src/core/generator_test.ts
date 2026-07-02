@@ -1288,11 +1288,14 @@ Deno.test("distribution: sub-Neptunes exist; 1.5–2 R⊕ is an emergent valley 
     }
   }
   assert(subNepTotal > 100, `expected many sub-Neptunes, got ${subNepTotal}`);
-  // The chain's tail beyond 2 R⊕ is thin but real, not empty — sub-Neptunes
-  // are not artificially capped at the rocky/enveloped boundary.
+  // The chain's tail beyond 2 R⊕ is thin but real (measured 6-7/300 seeds
+  // across independent runs), not empty — sub-Neptunes are not artificially
+  // capped at the rocky/enveloped boundary. >=3 sits comfortably under the
+  // measured baseline while still catching a regression that shrinks (but
+  // doesn't eliminate) the chain's tail, which a bare >0 bound would miss.
   assert(
-    subNepAbove2 > 0,
-    `expected at least some sub-Neptunes beyond 2 R⊕, got ${subNepAbove2}`,
+    subNepAbove2 >= 3,
+    `expected several sub-Neptunes beyond 2 R⊕, got ${subNepAbove2}`,
   );
   // The valley is a genuine dip relative to the rocky peak (1–1.5 R⊕) — at
   // least ~20% below it.
