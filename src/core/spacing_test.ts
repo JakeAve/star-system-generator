@@ -5,6 +5,8 @@ import {
   hillMassFactor,
   mutualHillRadius,
   nextSpacedOrbit,
+  resolveOverlaps,
+  routeAroundReservedOrbits,
   spaceOrbits,
   standardNormal,
 } from "./spacing.ts";
@@ -218,4 +220,95 @@ Deno.test("nextSpacedOrbit: outer orbit is always greater than inner", () => {
   const rng = new RNG(21);
   const next = nextSpacedOrbit(rng, 1, 1, 1.0, 1, SPACING_CFG);
   assert(next > 1.0, `expected outer orbit > 1.0 AU, got ${next}`);
+});
+
+Deno.test("routeAroundReservedOrbits: passes candidate through unchanged when far from every reserved giant", () => {
+  const rng = new RNG(1);
+  const orbitAU = routeAroundReservedOrbits(rng, 1.0, 1, 1, [{
+    orbitAU: 50,
+    mass: 300,
+  }], SPACING_CFG);
+  assertEquals(orbitAU, 1.0);
+});
+
+Deno.test("routeAroundReservedOrbits: pushes a candidate that lands inside a giant's Hill sphere outward past it", () => {
+  const rng = new RNG(2);
+  const reserved = [{ orbitAU: 1.0, mass: 300 }];
+  // A candidate landing exactly on the giant's orbit is deep inside its Hill sphere.
+  const routed = routeAroundReservedOrbits(
+    rng,
+    1.0,
+    1,
+    1,
+    reserved,
+    SPACING_CFG,
+  );
+  assert(routed > 1.0, `expected routed orbit > 1.0, got ${routed}`);
+  const mutualHill = mutualHillRadius(1, 300, routed, 1.0, 1);
+  const sepInMutualHill = Math.abs(routed - 1.0) / mutualHill;
+  assert(
+    sepInMutualHill >= SPACING_CFG.floorMutualHill - 1e-6,
+    `routed orbit still inside the giant's Hill sphere: sep=${sepInMutualHill}`,
+  );
+});
+
+Deno.test("routeAroundReservedOrbits: routes around multiple giants in ascending order", () => {
+  const rng = new RNG(3);
+  const reserved = [{ orbitAU: 1.0, mass: 300 }, { orbitAU: 1.05, mass: 300 }];
+  const routed = routeAroundReservedOrbits(
+    rng,
+    1.0,
+    1,
+    1,
+    reserved,
+    SPACING_CFG,
+  );
+  for (const giant of reserved) {
+    const mutualHill = mutualHillRadius(
+      1,
+      giant.mass,
+      routed,
+      giant.orbitAU,
+      1,
+    );
+    const sepInMutualHill = Math.abs(routed - giant.orbitAU) / mutualHill;
+    assert(
+      sepInMutualHill >= SPACING_CFG.floorMutualHill - 1e-6,
+      `routed orbit ${routed} still inside giant at ${giant.orbitAU}'s Hill sphere`,
+    );
+  }
+});
+
+Deno.test("resolveOverlaps: leaves an already-valid sequence unchanged", () => {
+  const rng = new RNG(4);
+  const ordered = [{ orbitAU: 0.1, mass: 1 }, { orbitAU: 1.0, mass: 1 }, {
+    orbitAU: 5.0,
+    mass: 1,
+  }];
+  const orbits = resolveOverlaps(rng, ordered, 1, SPACING_CFG);
+  assertEquals(orbits, [0.1, 1.0, 5.0]);
+});
+
+Deno.test("resolveOverlaps: pushes an artificially-overlapping pair apart to at least the mutual-Hill floor", () => {
+  const rng = new RNG(5);
+  // 0.1 and 0.1001 AU are far too close for two 300 M⊕ giants.
+  const ordered = [{ orbitAU: 0.1, mass: 300 }, { orbitAU: 0.1001, mass: 300 }];
+  const orbits = resolveOverlaps(rng, ordered, 1, SPACING_CFG);
+  const mutualHill = mutualHillRadius(300, 300, orbits[0], orbits[1], 1);
+  const sepInMutualHill = (orbits[1] - orbits[0]) / mutualHill;
+  assert(
+    sepInMutualHill >= SPACING_CFG.floorMutualHill - 1e-6,
+    `still sub-floor after resolveOverlaps: sep=${sepInMutualHill}`,
+  );
+});
+
+Deno.test("resolveOverlaps: returns the same-length array in the same order", () => {
+  const rng = new RNG(6);
+  const ordered = [{ orbitAU: 1, mass: 1 }, { orbitAU: 2, mass: 1 }, {
+    orbitAU: 3,
+    mass: 1,
+  }, { orbitAU: 4, mass: 1 }];
+  const orbits = resolveOverlaps(rng, ordered, 1, SPACING_CFG);
+  assertEquals(orbits.length, 4);
+  for (let i = 1; i < orbits.length; i++) assert(orbits[i] > orbits[i - 1]);
 });

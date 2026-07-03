@@ -24,7 +24,7 @@ import {
 import { generateName, resetNameCounter, RNG } from "./rng.ts";
 import { pickArchetypeWeights } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
-import { nextSpacedOrbit } from "./spacing.ts";
+import { nextSpacedOrbit, routeAroundReservedOrbits } from "./spacing.ts";
 import {
   buildRadiusChain,
   drawMassArchitectureParams,
@@ -436,6 +436,7 @@ export function assembleBaseSequence(
   rng: RNG,
   star: Star,
   cfg: GeneratorConfig,
+  reservedOrbits: { orbitAU: number; mass: number }[] = [],
 ): BodySpec[] {
   const bs = cfg.baseSequence;
   const countRange = bs.countRangeBySpectralType[star.spectralType];
@@ -471,6 +472,16 @@ export function assembleBaseSequence(
         star.mass,
         cfg.dynamicalSpacing,
       );
+      if (reservedOrbits.length > 0) {
+        orbitAU = routeAroundReservedOrbits(
+          rng,
+          orbitAU,
+          comp.mass,
+          star.mass,
+          reservedOrbits,
+          cfg.dynamicalSpacing,
+        );
+      }
     }
     const ecc = r3(
       drawEccentricity(rng, cfg.eccentricityDefaults[ObjectType.RockyPlanet]),

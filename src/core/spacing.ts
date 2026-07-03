@@ -136,3 +136,89 @@ export function spaceOrbits(
   }
   return orbits;
 }
+
+/**
+ * If candidateOrbitAU lands inside any reserved giant's Hill sphere (sub-
+ * floorMutualHill separation), re-anchors the candidate outward from that
+ * giant via nextSpacedOrbit — guaranteeing it lands strictly outside. Walks
+ * reservedOrbits in ascending order so a candidate routed past one giant is
+ * then checked against the next (further-out) one in the same pass.
+ */
+export function routeAroundReservedOrbits(
+  rng: RNG,
+  candidateOrbitAU: number,
+  candidateMassEarth: number,
+  starMassSolar: number,
+  reservedOrbits: { orbitAU: number; mass: number }[],
+  cfg: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  },
+): number {
+  let orbitAU = candidateOrbitAU;
+  const sorted = [...reservedOrbits].sort((a, b) => a.orbitAU - b.orbitAU);
+  for (const giant of sorted) {
+    const mutualHill = mutualHillRadius(
+      candidateMassEarth,
+      giant.mass,
+      orbitAU,
+      giant.orbitAU,
+      starMassSolar,
+    );
+    const sepInMutualHill = Math.abs(orbitAU - giant.orbitAU) / mutualHill;
+    if (sepInMutualHill < cfg.floorMutualHill) {
+      orbitAU = nextSpacedOrbit(
+        rng,
+        giant.mass,
+        candidateMassEarth,
+        giant.orbitAU,
+        starMassSolar,
+        cfg,
+      );
+    }
+  }
+  return orbitAU;
+}
+
+/**
+ * Final defensive re-spacing pass over a fully-assembled, orbitAU-sorted
+ * list (e.g. giants + base sequence, or the post-sweep survivor+giant
+ * merge). Walks adjacent pairs and, for any pair whose separation is below
+ * floorMutualHill, draws a fresh Δ and re-places the outer body — the same
+ * guarantee spaceOrbits/nextSpacedOrbit give a freshly-built chain, applied
+ * after two independently-spaced sub-sequences have been merged.
+ */
+export function resolveOverlaps(
+  rng: RNG,
+  ordered: { orbitAU: number; mass: number }[],
+  starMassSolar: number,
+  cfg: {
+    floorMutualHill: number;
+    meanMutualHill: number;
+    sigmaMutualHill: number;
+  },
+): number[] {
+  const orbits = ordered.map((o) => o.orbitAU);
+  for (let i = 1; i < ordered.length; i++) {
+    const mutualHill = mutualHillRadius(
+      ordered[i - 1].mass,
+      ordered[i].mass,
+      orbits[i - 1],
+      orbits[i],
+      starMassSolar,
+    );
+    const sepInMutualHill = (orbits[i] - orbits[i - 1]) / mutualHill;
+    if (sepInMutualHill < cfg.floorMutualHill) {
+      orbits[i] = nextSpacedOrbit(
+        rng,
+        ordered[i - 1].mass,
+        ordered[i].mass,
+        orbits[i - 1],
+        starMassSolar,
+        cfg,
+      );
+    }
+  }
+  return orbits;
+}

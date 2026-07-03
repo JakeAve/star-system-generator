@@ -97,3 +97,36 @@ Deno.test("assembleBaseSequence: planet count respects the star's configured ran
     );
   }
 });
+
+Deno.test("assembleBaseSequence: with a reserved giant, no planet lands inside its Hill sphere", () => {
+  const star = makeStar(SpectralType.G);
+  const reserved = [{ orbitAU: 1.0, mass: 300 }];
+  for (let seed = 0; seed < 30; seed++) {
+    const specs = assembleBaseSequence(
+      new RNG(seed),
+      star,
+      DEFAULT_CONFIG,
+      reserved,
+    );
+    for (const spec of specs) {
+      // Re-derive using the same primitive assembleBaseSequence itself uses.
+      const sep = Math.abs(spec.orbitAU - reserved[0].orbitAU);
+      const hill = Math.cbrt(
+        ((spec.mass + reserved[0].mass) * 3.003e-6) / (3 * star.mass),
+      ) * ((spec.orbitAU + reserved[0].orbitAU) / 2);
+      const sepInMutualHill = sep / hill;
+      assert(
+        sepInMutualHill >=
+          DEFAULT_CONFIG.dynamicalSpacing.floorMutualHill - 1e-6,
+        `seed ${seed}: planet at ${spec.orbitAU} AU is inside the reserved giant's Hill sphere (sep=${sepInMutualHill})`,
+      );
+    }
+  }
+});
+
+Deno.test("assembleBaseSequence: with no reservedOrbits argument, behaves exactly as before (backward compatible)", () => {
+  const star = makeStar(SpectralType.K);
+  const a = assembleBaseSequence(new RNG(15), star, DEFAULT_CONFIG);
+  const b = assembleBaseSequence(new RNG(15), star, DEFAULT_CONFIG, []);
+  assertEquals(a, b);
+});
