@@ -38,11 +38,11 @@ import {
 function r2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-function r3(n: number): number {
+export function r3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-function drawEccentricity(rng: RNG, spec: EccentricitySpec): number {
+export function drawEccentricity(rng: RNG, spec: EccentricitySpec): number {
   return "sigma" in spec
     ? rng.rayleigh(spec.sigma, spec.max)
     : rng.float(spec.min, spec.max);
