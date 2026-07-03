@@ -3,12 +3,14 @@
 import { assert, assertEquals } from "@std/assert";
 import { RNG } from "./rng.ts";
 import {
+  assembleBaseSequence,
   drawBodyPhysics,
   M_EARTH_IN_SOLAR,
   makeMoon,
   massFromRadiusDensity,
   rsig,
 } from "./generator.ts";
+import { pickGiantEvent } from "./giantEvents.ts";
 
 Deno.test("rsig: rounds to 4 significant figures at any magnitude", () => {
   assertEquals(rsig(94.041), 94.04);
@@ -73,7 +75,7 @@ import { DEFAULT_CONFIG } from "./config.ts";
 import { classifyStructural } from "./classify.ts";
 import {
   type CelestialObject,
-  MigrationArchetype,
+  type GiantEventType,
   ObjectType,
   Resource,
   SpectralType,
@@ -178,11 +180,24 @@ Deno.test("config: all Resources have frost-line multipliers", () => {
   }
 });
 
-Deno.test("config: all MigrationArchetypes have profiles with slots", () => {
-  for (const arch of Object.values(MigrationArchetype)) {
-    const profile = DEFAULT_CONFIG.archetypeProfiles[arch];
-    assert(profile !== undefined, `Missing profile for ${arch}`);
-    assert(profile.slots.length > 0, `No slots for ${arch}`);
+Deno.test("config: every real giant event has a definition; noneEventWeight covers every spectral type", () => {
+  const realTypes: Exclude<GiantEventType, "none">[] = [
+    "dynamicallyCold",
+    "warmJupiter",
+    "hotJupiter",
+    "grandTack",
+  ];
+  for (const t of realTypes) {
+    assert(
+      DEFAULT_CONFIG.giantEvents[t] !== undefined,
+      `Missing giant event for ${t}`,
+    );
+  }
+  for (const st of Object.values(SpectralType)) {
+    assert(
+      (DEFAULT_CONFIG.noneEventWeight[st] ?? 0) >= 0,
+      `Missing/negative noneEventWeight for ${st}`,
+    );
   }
 });
 
@@ -482,22 +497,26 @@ Deno.test("knownObjects: all are knownAtStart and subset of allObjects", () => {
   assert(known.every((k) => allIds.has(k.id)));
 });
 
-Deno.test("generateSolarSystem: HotJupiter has primary gas giant < 0.15 AU", () => {
+Deno.test("generateSolarSystem: hotJupiter giant lands under the widest possible targetAU band", () => {
   let found = false;
+  const maxTargetAU = DEFAULT_CONFIG.giantEvents.hotJupiter.targetAU.max *
+    Math.sqrt(DEFAULT_CONFIG.starLuminosity[SpectralType.O][1]);
   for (let seed = 0; seed < 500; seed++) {
     const system = generateSolarSystem({ seed });
-    if (system.migrationHistory !== MigrationArchetype.HotJupiter) continue;
-    const primary = system.objects.find((o) => o.type === ObjectType.GasGiant);
-    if (primary) {
+    if (system.giantEvent !== "hotJupiter") continue;
+    const giant = system.objects.find(
+      (o) => o.type === ObjectType.GasGiant || o.type === ObjectType.IceGiant,
+    );
+    if (giant) {
       assert(
-        primary.orbitRadius < 0.15,
-        `HotJupiter primary at ${primary.orbitRadius} AU — expected < 0.15`,
+        giant.orbitRadius < maxTargetAU,
+        `hotJupiter giant at ${giant.orbitRadius} AU — expected < ${maxTargetAU}`,
       );
       found = true;
       break;
     }
   }
-  assert(found, "Could not find a HotJupiter system in 500 seeds");
+  assert(found, "Could not find a hotJupiter system in 500 seeds");
 });
 
 Deno.test("orbitalPhase is between 0 and 1", () => {
@@ -560,24 +579,30 @@ Deno.test("non-locked bodies have rotationPeriodDays within config range", () =>
   }
 });
 
-Deno.test("generateSolarSystem: CompactMultiplanet has no moons on inner planets", () => {
-  let found = false;
-  for (let seed = 0; seed < 500; seed++) {
-    const system = generateSolarSystem({ seed });
-    if (system.migrationHistory !== MigrationArchetype.CompactMultiplanet) {
-      continue;
-    }
-    const rockies = system.objects.filter((o) =>
-      o.type === ObjectType.RockyPlanet
-    );
-    assert(
-      rockies.every((p) => p.moons.length === 0),
-      "CompactMultiplanet rocky planet has moons",
-    );
-    found = true;
-    break;
+Deno.test("generateSolarSystem: a none-event system's base sequence is bit-identical to assembleBaseSequence run standalone", () => {
+  // Force "none" to always fire (every real event's weight zeroed), isolating
+  // this test from the giant-event roll's randomness — directly verifies the
+  // design spec's "none is a provable no-op" requirement.
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  for (
+    const key of Object.keys(
+      cfg.giantEvents,
+    ) as (keyof typeof cfg.giantEvents)[]
+  ) {
+    cfg.giantEvents[key] = { ...cfg.giantEvents[key], weight: {} };
   }
-  assert(found, "Could not find a CompactMultiplanet system in 500 seeds");
+  const star = generateSolarSystem({ seed: 1, ...cfg }).star;
+  const frostLineAU = star.habitableZoneAU * cfg.frostLineAUFactor;
+
+  const rngA = new RNG(77);
+  pickGiantEvent(rngA, star.spectralType, cfg); // consume the exact single roll assembleBodySpecs makes
+  const direct = assembleBaseSequence(rngA, star, cfg);
+
+  const rngB = new RNG(77);
+  const { specs, giantEvent } = assembleBodySpecs(rngB, star, cfg, frostLineAU);
+  assertEquals(giantEvent, "none");
+  const terrestrial = specs.filter((s) => s.population === "terrestrial");
+  assertEquals(terrestrial, direct);
 });
 
 Deno.test("comets have eccentricity in [0.6, 0.97]", () => {
@@ -1376,9 +1401,7 @@ Deno.test("assembleBodySpecs: returns one BodySpec per body the slot loop would 
     moons: [],
     knownAtStart: true,
   };
-  const profile =
-    DEFAULT_CONFIG.archetypeProfiles[MigrationArchetype.CompactMultiplanet];
-  const specs = assembleBodySpecs(rng, star, profile, DEFAULT_CONFIG, 2.7);
+  const { specs } = assembleBodySpecs(rng, star, DEFAULT_CONFIG, 2.7);
   assert(specs.length > 0, "expected at least one BodySpec");
   for (const spec of specs) {
     assert(
@@ -1409,9 +1432,7 @@ Deno.test("assembleBodySpecs: returns one BodySpec per body the slot loop would 
 
 Deno.test("assembleBodySpecs: deterministic for a fixed seed", () => {
   const star = generateSolarSystem({ seed: 9 }).star;
-  const profile =
-    DEFAULT_CONFIG.archetypeProfiles[MigrationArchetype.DynamicallyCold];
-  const a = assembleBodySpecs(new RNG(9), star, profile, DEFAULT_CONFIG, 2.7);
-  const b = assembleBodySpecs(new RNG(9), star, profile, DEFAULT_CONFIG, 2.7);
+  const a = assembleBodySpecs(new RNG(9), star, DEFAULT_CONFIG, 2.7);
+  const b = assembleBodySpecs(new RNG(9), star, DEFAULT_CONFIG, 2.7);
   assertEquals(a, b);
 });

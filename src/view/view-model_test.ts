@@ -4,7 +4,6 @@ import { buildViewModel } from "./view-model.ts";
 import { orbitParams, orbitPosition, solveKepler } from "../core/kinematics.ts";
 import {
   ClimateClass,
-  MigrationArchetype,
   ObjectType,
   type SolarSystem,
   SpectralType,
@@ -63,7 +62,7 @@ function singlePlanetSystem(
   return {
     seed: 1,
     star,
-    migrationHistory: MigrationArchetype.DynamicallyCold,
+    giantEvent: "dynamicallyCold",
     objects: [planet],
   };
 }

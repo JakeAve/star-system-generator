@@ -7,7 +7,6 @@ import {
 import {
   type CelestialObject,
   ClimateClass,
-  MigrationArchetype,
   ObjectType,
   type SolarSystem,
 } from "../core/types.ts";
@@ -58,7 +57,7 @@ function system(objects: CelestialObject[]): SolarSystem {
   return {
     seed: 1,
     star,
-    migrationHistory: MigrationArchetype.DynamicallyCold,
+    giantEvent: "dynamicallyCold",
     objects,
   };
 }

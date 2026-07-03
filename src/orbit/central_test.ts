@@ -2,7 +2,6 @@ import { assertAlmostEquals, assertEquals } from "@std/assert";
 import {
   type CelestialObject,
   ClimateClass,
-  MigrationArchetype,
   ObjectType,
   type SolarSystem,
   SpectralType,
@@ -51,7 +50,7 @@ function system(objects: CelestialObject[]): SolarSystem {
   return {
     seed: 1,
     star,
-    migrationHistory: MigrationArchetype.DynamicallyCold,
+    giantEvent: "dynamicallyCold",
     objects,
   };
 }
