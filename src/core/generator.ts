@@ -1,19 +1,17 @@
 // system-seeder-2/generator.ts
 
 import {
-  type ArchetypeProfile,
   type CelestialObject,
   ClimateClass,
   type DeepPartial,
   type EccentricitySpec,
   type GeneratorConfig,
-  type MigrationArchetype,
+  type GiantEventType,
   ObjectType,
   Resource,
   type ResourceDeposit,
   type ResourceWeights,
   type SolarSystem,
-  type SpectralType,
   type Star,
 } from "./types.ts";
 import {
@@ -22,13 +20,20 @@ import {
   equilibriumTempK,
 } from "./classify.ts";
 import { generateName, resetNameCounter, RNG } from "./rng.ts";
-import { pickArchetypeWeights } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
-import { nextSpacedOrbit, routeAroundReservedOrbits } from "./spacing.ts";
+import {
+  nextSpacedOrbit,
+  resolveOverlaps,
+  routeAroundReservedOrbits,
+} from "./spacing.ts";
 import {
   buildRadiusChain,
   drawMassArchitectureParams,
 } from "./massArchitecture.ts";
+import { pickGiantEvent } from "./giantEvents.ts";
+import { reserveGiantOrbits } from "./giantReservation.ts";
+import { applyMigrationSweep } from "./giantSweep.ts";
+import { placeBeltsInGaps } from "./beltGaps.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -541,170 +546,145 @@ export function assembleBaseSequence(
 }
 
 /**
- * Stage A: draws every RNG value each body in this archetype's slots needs —
- * orbit placement, eccentricity, retrograde, moon count, capture probability,
- * the dwarf-planet roll, and physics — producing an ordered BodySpec[] in
- * slot-iteration order (inner slots first, matching the pre-refactor loop).
- * Does not sort by orbitAU; the final sort still happens once, after Stage B,
- * in generateSolarSystem.
+ * Applies a GiantEventDefinition.baseSequenceOverrides (or, for "none", no
+ * override at all — see the caller) uniformly across an already-assembled
+ * base sequence: moon count, water bonus, and a knownCount countdown.
  */
-export function assembleBodySpecs(
+function applyBaseSequenceOverrides(
   rng: RNG,
-  star: Star,
-  profile: ArchetypeProfile,
-  cfg: GeneratorConfig,
-  // deno-lint-ignore no-unused-vars
-  frostLineAU: number,
+  baseSpecs: BodySpec[],
+  overrides: {
+    waterBonus?: number;
+    moonsRange?: { min: number; max: number };
+    knownCount?: number;
+  },
 ): BodySpec[] {
-  const specs: BodySpec[] = [];
-  let asteroidIdx = 0;
-  let planetIdx = 0;
-  let giantIdx = 0;
-  let iceGiantIdx = 0;
-  let cometIdx = 0;
-
-  const overrides = profile.baseSequenceOverrides ?? {};
   const moonsRange = overrides.moonsRange ?? { min: 0, max: 0 };
   const waterBonus = overrides.waterBonus ?? 0;
-  let knownRemainingBase = overrides.knownCount ?? 0;
-
-  const baseSpecs = assembleBaseSequence(rng, star, cfg).map((spec) => {
-    const isKnown = knownRemainingBase > 0;
-    if (isKnown) knownRemainingBase--;
+  let knownRemaining = overrides.knownCount ?? 0;
+  return baseSpecs.map((spec) => {
+    const isKnown = knownRemaining > 0;
+    if (isKnown) knownRemaining--;
     return {
       ...spec,
       moonCount: rng.int(moonsRange.min, moonsRange.max),
       waterBonus,
       knownAtStart: isKnown,
-      index: planetIdx++,
     };
   });
-  specs.push(...baseSpecs);
+}
 
-  for (const slot of profile.slots) {
-    if (slot.probability !== undefined && rng.next() > slot.probability) {
-      continue;
-    }
+/** Reassigns each population's naming index 0..k-1 in final array order. */
+function reindexByPopulation(specs: BodySpec[]): BodySpec[] {
+  const counters: Record<BodySpec["population"], number> = {
+    terrestrial: 0,
+    gasGiant: 0,
+    iceGiant: 0,
+    asteroid: 0,
+    comet: 0,
+  };
+  return specs.map((spec) => ({
+    ...spec,
+    index: counters[spec.population]++,
+  }));
+}
 
-    const count = rng.int(slot.countRange.min, slot.countRange.max);
-    let knownRemaining = slot.knownCount ?? 0;
+/**
+ * Stage A (design doc's Order of Operations, steps 1-5): rolls the single
+ * giant event for this system, then — depending on category — either
+ * reserves giant orbits before the base sequence runs ("stayedPut") or
+ * assembles the base sequence first and sweeps it afterward ("migrated"),
+ * then places belts in whatever dynamical gaps the result has. "none"
+ * skips both mechanisms: the base sequence is untouched, only belts
+ * (outer-edge only, since there's no giant) may be added on top.
+ */
+export function assembleBodySpecs(
+  rng: RNG,
+  star: Star,
+  cfg: GeneratorConfig,
+  frostLineAU: number,
+): { specs: BodySpec[]; giantEvent: GiantEventType } {
+  const giantEvent = pickGiantEvent(rng, star.spectralType, cfg);
 
-    for (let i = 0; i < count; i++) {
-      const hz = star.habitableZoneAU;
-
-      const orbitAU = rng.float(slot.auRange.min * hz, slot.auRange.max * hz);
-
-      const effectiveType = slot.objectType === "terrestrial"
-        ? ObjectType.RockyPlanet
-        : slot.objectType;
-
-      const isKnown = knownRemaining > 0;
-      if (isKnown) knownRemaining--;
-
-      const eccSpec = slot.eccentricityRange ??
-        cfg.eccentricityDefaults[effectiveType];
-      const ecc = r3(drawEccentricity(rng, eccSpec));
-      const retroProb = slot.retrogradeProbability ??
-        cfg.retrogradeDefaults[effectiveType];
-      const retrograde = rng.next() < retroProb;
-      const moonCount = slot.moonsRange
-        ? rng.int(slot.moonsRange.min, slot.moonsRange.max)
-        : 0;
-      const captureProb = slot.captureProbability ??
-        (slot.capturedMoons
-          ? 1.0
-          : cfg.captureProbabilityDefaults[effectiveType]);
-      const waterBonus = slot.waterBonus ?? 0;
-
-      let population: BodySpec["population"];
-      let resolvedType: ObjectType;
-      let radius: number;
-      let density: number;
-      let mass: number;
-      let index: number;
-
-      if (
-        effectiveType === ObjectType.Asteroid ||
-        effectiveType === ObjectType.DwarfPlanet
-      ) {
-        population = "asteroid";
-        const isDwarf = rng.next() < (slot.dwarfPlanetChance ?? 0);
-        resolvedType = isDwarf ? ObjectType.DwarfPlanet : ObjectType.Asteroid;
-        const rr = isDwarf
-          ? cfg.radiusRanges.dwarfPlanet
-          : cfg.radiusRanges.asteroid;
-        const dr = isDwarf
-          ? cfg.densityRanges.dwarfPlanet
-          : cfg.densityRanges.asteroid;
-        radius = rsig(rng.float(rr.min, rr.max));
-        density = rng.float(dr.min, dr.max);
-        mass = massFromRadiusDensity(radius, density);
-        index = asteroidIdx++;
-      } else if (effectiveType === ObjectType.GasGiant) {
-        population = "gasGiant";
-        const physics = drawBodyPhysics(
-          rng,
-          "gasGiant",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        radius = physics.radius;
-        density = physics.density;
-        mass = physics.mass;
-        resolvedType = physics.resolvedType;
-        index = giantIdx++;
-      } else if (effectiveType === ObjectType.IceGiant) {
-        population = "iceGiant";
-        const physics = drawBodyPhysics(
-          rng,
-          "iceGiant",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        radius = physics.radius;
-        density = physics.density;
-        mass = physics.mass;
-        resolvedType = physics.resolvedType;
-        index = iceGiantIdx++;
-      } else if (effectiveType === ObjectType.Comet) {
-        population = "comet";
-        const physics = drawBodyPhysics(
-          rng,
-          "comet",
-          orbitAU,
-          cfg,
-          star.luminosity,
-        );
-        radius = physics.radius;
-        density = physics.density;
-        mass = physics.mass;
-        resolvedType = physics.resolvedType;
-        index = cometIdx++;
-      } else {
-        throw new Error(`Unhandled slot objectType: ${slot.objectType}`);
-      }
-
-      specs.push({
-        population,
-        resolvedType,
-        orbitAU,
-        radius,
-        density,
-        mass,
-        eccentricity: ecc,
-        retrograde,
-        moonCount,
-        captureProbability: captureProb,
-        knownAtStart: isKnown,
-        waterBonus,
-        index,
-      });
-    }
+  if (giantEvent === "none") {
+    const baseSpecs = assembleBaseSequence(rng, star, cfg);
+    const belts = placeBeltsInGaps(rng, baseSpecs, star, cfg);
+    return {
+      specs: reindexByPopulation([...baseSpecs, ...belts]),
+      giantEvent,
+    };
   }
 
-  return specs;
+  const event = cfg.giantEvents[giantEvent];
+
+  if (event.category === "stayedPut") {
+    const giantSpecs = reserveGiantOrbits(rng, event, star, cfg);
+    const reserved = giantSpecs.map((g) => ({
+      orbitAU: g.orbitAU,
+      mass: g.mass,
+    }));
+    const baseSpecs = assembleBaseSequence(rng, star, cfg, reserved);
+    const overriddenBase = applyBaseSequenceOverrides(
+      rng,
+      baseSpecs,
+      event.baseSequenceOverrides ?? {},
+    );
+    const combined = [...overriddenBase, ...giantSpecs].sort(
+      (a, b) => a.orbitAU - b.orbitAU,
+    );
+    const repairedOrbits = resolveOverlaps(
+      rng,
+      combined,
+      star.mass,
+      cfg.dynamicalSpacing,
+    );
+    const repaired = combined.map((s, i) => ({
+      ...s,
+      orbitAU: repairedOrbits[i],
+    }));
+    const belts = placeBeltsInGaps(rng, repaired, star, cfg);
+    return {
+      specs: reindexByPopulation([...repaired, ...belts]),
+      giantEvent,
+    };
+  }
+
+  // migrated
+  const baseSpecs = assembleBaseSequence(rng, star, cfg);
+  const sweep = applyMigrationSweep(
+    rng,
+    event,
+    baseSpecs,
+    star,
+    cfg,
+    frostLineAU,
+  );
+  const overriddenSurvivors = applyBaseSequenceOverrides(
+    rng,
+    sweep.specs,
+    event.baseSequenceOverrides ?? {},
+  );
+  const combined = [...overriddenSurvivors, ...sweep.giantSpecs].sort(
+    (a, b) => a.orbitAU - b.orbitAU,
+  );
+  const repairedOrbits = resolveOverlaps(
+    rng,
+    combined,
+    star.mass,
+    cfg.dynamicalSpacing,
+  );
+  const repaired = combined.map((s, i) => ({
+    ...s,
+    orbitAU: repairedOrbits[i],
+  }));
+  const extraBeltMass = event.sweepEffect === "convertToBelt"
+    ? { nearAU: sweep.sweptMidAU, massEarth: sweep.sweptMassEarth }
+    : undefined;
+  const belts = placeBeltsInGaps(rng, repaired, star, cfg, extraBeltMass);
+  return {
+    specs: reindexByPopulation([...repaired, ...belts]),
+    giantEvent,
+  };
 }
 
 export function makeTerrestrial(
@@ -1041,15 +1021,6 @@ function makeComet(
   };
 }
 
-// ── Archetype picker ──────────────────────────────────────────────────────────
-
-function pickArchetype(
-  rng: RNG,
-  spectralType: SpectralType,
-): MigrationArchetype {
-  return rng.weightedPick(pickArchetypeWeights(spectralType));
-}
-
 // ── Main generator ────────────────────────────────────────────────────────────
 
 export function generateSolarSystem(
@@ -1064,14 +1035,12 @@ export function generateSolarSystem(
   const seed = cfg.seed ?? Math.floor(Math.random() * 0xFFFFFFFF);
   const rng = new RNG(seed);
   const star = generateStar(rng, cfg, nextId);
-  const archetype = pickArchetype(rng, star.spectralType);
-  const profile = cfg.archetypeProfiles[archetype];
   const frostLineAU = star.habitableZoneAU * cfg.frostLineAUFactor;
 
-  // Stage A: draw every RNG value each body needs, in slot order.
-  const specs = assembleBodySpecs(rng, star, profile, cfg, frostLineAU);
+  // Stage A: roll the giant event and draw every RNG value each body needs.
+  const { specs, giantEvent } = assembleBodySpecs(rng, star, cfg, frostLineAU);
 
-  // Stage B: build each body from its already-drawn spec.
+  // Stage B: build each body from its already-drawn spec. (unchanged)
   const objects: CelestialObject[] = specs.map((spec) => {
     let obj: CelestialObject;
     if (spec.population === "terrestrial") {
@@ -1166,7 +1135,7 @@ export function generateSolarSystem(
 
   objects.sort((a, b) => a.orbitRadius - b.orbitRadius);
 
-  return { seed, star, migrationHistory: archetype, objects };
+  return { seed, star, giantEvent, objects };
 }
 
 // ── Query helpers ─────────────────────────────────────────────────────────────

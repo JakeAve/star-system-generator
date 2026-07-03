@@ -32,14 +32,6 @@ export enum ClimateClass {
   None = "none",
 }
 
-export enum MigrationArchetype {
-  DynamicallyCold = "dynamicallyCold",
-  WarmJupiter = "warmJupiter",
-  HotJupiter = "hotJupiter",
-  GrandTack = "grandTack",
-  CompactMultiplanet = "compactMultiplanet",
-}
-
 export enum ArchitectureClass {
   Similar = "similar",
   Ordered = "ordered",
@@ -227,7 +219,7 @@ export type Star = CelestialObject & {
 export interface SolarSystem {
   seed: number;
   star: Star;
-  migrationHistory: MigrationArchetype;
+  giantEvent: GiantEventType;
   /** Top-level bodies only (no moons), sorted ascending by orbitRadius */
   objects: CelestialObject[];
 }
@@ -251,51 +243,6 @@ export interface SettlementEntry {
 export type EccentricitySpec =
   | { sigma: number; max: number }
   | { min: number; max: number };
-
-/**
- * A generation slot inside an archetype profile.
- * The generator fires each slot once per system (subject to `probability`),
- * spawning `countRange` objects with AU in `auRange * hz`.
- */
-export interface GenerationSlot {
-  objectType: ObjectType | "terrestrial";
-  countRange: { min: number; max: number };
-  /** AU range as hz multipliers */
-  auRange: { min: number; max: number };
-  moonsRange?: { min: number; max: number };
-  /** Overrides per-type eccentricity default for objects in this slot */
-  eccentricityRange?: EccentricitySpec;
-  /** Overrides per-type retrograde probability (0–1) for objects in this slot */
-  retrogradeProbability?: number;
-  /** Grand Tack water enrichment bonus (0–1) */
-  waterBonus?: number;
-  capturedMoons?: boolean;
-  /** Overrides per-parent-type capture probability (0–1) for this slot's moons */
-  captureProbability?: number;
-  /** First N objects from this slot are knownAtStart */
-  knownCount?: number;
-  /** Chance an asteroid body is promoted to DwarfPlanet (0–1) */
-  dwarfPlanetChance?: number;
-  /** Chance this entire slot fires; default 1.0 (always) */
-  probability?: number;
-}
-
-export interface ArchetypeProfile {
-  weight: Partial<Record<SpectralType, number>>;
-  description: string;
-  slots: GenerationSlot[];
-  /**
-   * Applied uniformly to every base-sequence terrestrial planet this
-   * archetype generates (in place of the old per-slot waterBonus/moonsRange/
-   * knownCount, now that terrestrials are a single system-level sequence
-   * rather than per-archetype slots). Omitted fields default to 0 / {0,0} / 0.
-   */
-  baseSequenceOverrides?: {
-    waterBonus?: number;
-    moonsRange?: { min: number; max: number };
-    knownCount?: number;
-  };
-}
 
 export type DeepPartial<T> = {
   [P in keyof T]?: T[P] extends Array<infer U> ? Array<U>
@@ -350,7 +297,6 @@ export interface GeneratorConfig {
     rockyPlanet: SettlementEntry;
     comet: SettlementEntry;
   };
-  archetypeProfiles: Record<MigrationArchetype, ArchetypeProfile>;
   starLuminosity: Record<SpectralType, [number, number]>;
   starMass: Record<SpectralType, [number, number]>;
   starRadius: Record<SpectralType, [number, number]>;

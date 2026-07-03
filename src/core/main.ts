@@ -38,7 +38,7 @@ console.log(
     )
   } AU`,
 );
-console.log(`  History:  ${system.migrationHistory}`);
+console.log(`  Giant event: ${system.giantEvent}`);
 const celestialCount = all.length - 1; // exclude star
 console.log(
   `  Objects:  ${celestialCount} total (${system.objects.length} top-level, ${

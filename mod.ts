@@ -4,7 +4,8 @@ export {
   generateSolarSystem,
   knownObjects,
 } from "./src/core/generator.ts";
-export { DEFAULT_CONFIG, pickArchetypeWeights } from "./src/core/config.ts";
+export { DEFAULT_CONFIG } from "./src/core/config.ts";
+export { pickGiantEvent } from "./src/core/giantEvents.ts";
 export { deepMerge, resolveConfig } from "./src/core/config-merge.ts";
 export {
   angleAtTime,
@@ -28,18 +29,17 @@ export {
 } from "./src/view/url-state.ts";
 export type { FocusMode, ViewState } from "./src/view/url-state.ts";
 export type {
-  ArchetypeProfile,
   CelestialObject,
   DeepPartial,
-  GenerationSlot,
   GeneratorConfig,
+  GiantEventDefinition,
+  GiantEventType,
   ResourceDeposit,
   SolarSystem,
   Star,
 } from "./src/core/types.ts";
 export {
   ClimateClass,
-  MigrationArchetype,
   ObjectType,
   Resource,
   SpectralType,
