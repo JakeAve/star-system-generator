@@ -396,6 +396,37 @@ export function drawBodyPhysics(
 }
 
 /**
+ * Draws radius/density/mass and resolves Asteroid vs DwarfPlanet via a
+ * dwarf-planet promotion roll — reuses the exact band-selection pattern the
+ * old per-archetype asteroid GenerationSlot used (radiusRanges.dwarfPlanet/
+ * densityRanges.dwarfPlanet vs. .asteroid). Used by placeBeltsInGaps, since
+ * belts are no longer generated from a slot with its own dwarfPlanetChance.
+ */
+export function drawAsteroidOrDwarfPhysics(
+  rng: RNG,
+  config: GeneratorConfig,
+  dwarfPlanetChance: number,
+): {
+  radius: number;
+  density: number;
+  mass: number;
+  resolvedType: ObjectType.Asteroid | ObjectType.DwarfPlanet;
+} {
+  const isDwarf = rng.next() < dwarfPlanetChance;
+  const resolvedType = isDwarf ? ObjectType.DwarfPlanet : ObjectType.Asteroid;
+  const rr = isDwarf
+    ? config.radiusRanges.dwarfPlanet
+    : config.radiusRanges.asteroid;
+  const dr = isDwarf
+    ? config.densityRanges.dwarfPlanet
+    : config.densityRanges.asteroid;
+  const radius = rsig(rng.float(rr.min, rr.max));
+  const density = rng.float(dr.min, dr.max);
+  const mass = massFromRadiusDensity(radius, density);
+  return { radius, density, mass, resolvedType };
+}
+
+/**
  * Draws density/mass/resolvedType for a terrestrial planet whose radius is
  * already fixed (by the mass-architecture chain). Reuses the Axis-1
  * insolation/envelope model, but the insolation anchor is `anchorOrbitAU` —
