@@ -565,6 +565,95 @@ const BASE_SEQUENCE_CONFIG: GeneratorConfig["baseSequence"] = {
   },
 };
 
+// ── Giant events (replaces per-archetype giant slots) ───────────────────────────
+// Numbers migrated from the old ARCHETYPE_PROFILES' primary giant/ice-giant
+// slot bands — retunable, not architecturally significant (Task 11 tunes
+// them against the extended batch test).
+
+const GIANT_EVENTS: GeneratorConfig["giantEvents"] = {
+  dynamicallyCold: {
+    weight: { M: 1, K: 3, G: 4, F: 3, A: 3, B: 3, O: 3 },
+    category: "stayedPut",
+    giantCount: { min: 1, max: 4 },
+    targetAU: { min: 3.5, max: 15.0 },
+    moonsRange: { min: 2, max: 8 },
+    knownCount: 2,
+    giantTypeMix: { gasGiant: 5, iceGiant: 2 },
+    baseSequenceOverrides: { moonsRange: { min: 0, max: 2 } },
+  },
+  warmJupiter: {
+    weight: { M: 0, K: 2, G: 3, F: 4, A: 4, B: 4, O: 4 },
+    category: "stayedPut",
+    giantCount: { min: 1, max: 1 },
+    targetAU: { min: 0.15, max: 1.0 },
+    eccentricityRange: { sigma: 0.25, max: 0.5 },
+    retrogradeProbability: 0.10,
+    moonsRange: { min: 1, max: 5 },
+    knownCount: 1,
+    giantTypeMix: { gasGiant: 1, iceGiant: 0 },
+    baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
+  },
+  hotJupiter: {
+    weight: { M: 0, K: 1, G: 2, F: 3, A: 3, B: 3, O: 3 },
+    category: "migrated",
+    giantCount: { min: 1, max: 1 },
+    targetAU: { min: 0.02, max: 0.09 },
+    originAU: { min: 1.5, max: 4.5 },
+    eccentricityRange: { sigma: 0.02, max: 0.05 },
+    capturedMoons: true,
+    retrogradeProbability: 0.15,
+    moonsRange: { min: 0, max: 1 },
+    knownCount: 1,
+    sweepEffect: "delete",
+    giantTypeMix: { gasGiant: 1, iceGiant: 0 },
+    baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
+  },
+  grandTack: {
+    weight: { M: 0, K: 3, G: 4, F: 2, A: 2, B: 2, O: 2 },
+    category: "migrated",
+    giantCount: { min: 2, max: 3 },
+    targetAU: { min: 3.0, max: 5.5 },
+    originAU: { min: 1.3, max: 2.2 },
+    moonsRange: { min: 2, max: 7 },
+    knownCount: 2,
+    sweepEffect: "convertToBelt",
+    giantTypeMix: { gasGiant: 4, iceGiant: 1 },
+    baseSequenceOverrides: { moonsRange: { min: 0, max: 2 }, waterBonus: 0.25 },
+  },
+};
+
+// ── "none" event weight (the ~80% background case — no giant, base sequence untouched) ──
+const NONE_EVENT_WEIGHT: GeneratorConfig["noneEventWeight"] = {
+  [SpectralType.M]: 20,
+  [SpectralType.K]: 12,
+  [SpectralType.G]: 10,
+  [SpectralType.F]: 8,
+  [SpectralType.A]: 6,
+  [SpectralType.B]: 5,
+  [SpectralType.O]: 4,
+};
+
+// ── Belt-gap regime (replaces per-archetype static asteroid/comet slots) ───────
+const BELT_GAP_CONFIG: GeneratorConfig["beltGaps"] = {
+  // Meaningfully wider than the typical mutual-Hill step (mean 21.7) so an
+  // ordinary wide-but-normal gap between two small planets doesn't get
+  // mistaken for a dynamical gap.
+  minGapMutualHill: 40,
+  dwarfPlanetChance: 0.1,
+  giantAdjacent: {
+    baseProbability: 0.35,
+    probabilityPerHundredEarthMasses: 0.15,
+    countRange: { min: 3, max: 15 },
+    cometFraction: 0.25,
+  },
+  outerEdge: {
+    probability: 0.5,
+    countRange: { min: 2, max: 10 },
+    widthAU: 80,
+    cometFraction: 0.5,
+  },
+};
+
 // ── DEFAULT_CONFIG ────────────────────────────────────────────────────────────
 
 export const DEFAULT_CONFIG: GeneratorConfig = {
@@ -591,6 +680,9 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   tidalLockThresholdDays: { planet: 10, moon: 80 },
   dynamicalSpacing: DYNAMICAL_SPACING,
   baseSequence: BASE_SEQUENCE_CONFIG,
+  giantEvents: GIANT_EVENTS,
+  noneEventWeight: NONE_EVENT_WEIGHT,
+  beltGaps: BELT_GAP_CONFIG,
   lowOrbitAltitudeFraction: 0.05,
   climate: CLIMATE,
   planetClass: PLANET_CLASS,

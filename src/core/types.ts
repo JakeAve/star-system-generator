@@ -75,6 +75,85 @@ export interface BaseSequenceConfig {
   massArchitecture: MassArchitectureConfig;
 }
 
+/**
+ * A giant-event outcome. "none" means the system's base sequence runs
+ * untouched (Plan 3 behavior) — no giant, no reservation/sweep mechanism.
+ * The other four are the physically-grounded replacements for the old
+ * MigrationArchetype whole-system templates.
+ */
+export type GiantEventType =
+  | "none"
+  | "dynamicallyCold"
+  | "warmJupiter"
+  | "hotJupiter"
+  | "grandTack";
+
+/**
+ * Defines one real (non-"none") giant event. `category` governs the
+ * mechanism: "stayedPut" giants reserve their orbit before the base
+ * sequence is assembled (dynamicallyCold, warmJupiter); "migrated" giants
+ * sweep the base sequence's already-assembled path from `originAU` to
+ * `targetAU` before landing there (hotJupiter, grandTack).
+ */
+export interface GiantEventDefinition {
+  weight: Partial<Record<SpectralType, number>>;
+  category: "stayedPut" | "migrated";
+  giantCount: { min: number; max: number };
+  /** hz multiplier — the giant(s)' final orbit band. */
+  targetAU: { min: number; max: number };
+  /** migrated only — frost-line multiplier; the sweep's other endpoint. */
+  originAU?: { min: number; max: number };
+  eccentricityRange?: EccentricitySpec;
+  retrogradeProbability?: number;
+  /** Range for each giant's own moon count. */
+  moonsRange?: { min: number; max: number };
+  capturedMoons?: boolean;
+  /** First N giants (in cluster order) are knownAtStart. */
+  knownCount?: number;
+  /** migrated only — what happens to base-sequence bodies inside the swept path. */
+  sweepEffect?: "delete" | "convertToBelt";
+  /** Relative mix of gasGiant vs iceGiant physics among this event's giants. */
+  giantTypeMix: { gasGiant: number; iceGiant: number };
+  /**
+   * Applied uniformly to every surviving base-sequence terrestrial planet
+   * once this event resolves (moons/water/known-count) — replaces the old
+   * per-archetype ArchetypeProfile.baseSequenceOverrides. Omitted fields
+   * default to 0 / {0,0} / 0. The "none" event has no equivalent: its base
+   * sequence runs completely untouched (see giantEvents.ts's design note).
+   */
+  baseSequenceOverrides?: {
+    waterBonus?: number;
+    moonsRange?: { min: number; max: number };
+    knownCount?: number;
+  };
+}
+
+/**
+ * Probability/density curves for belts that fill dynamical gaps in the
+ * final assembled sequence — replaces the old per-archetype static
+ * asteroid/comet GenerationSlot bands.
+ */
+export interface BeltGapConfig {
+  /** Adjacent-body separation, in mutual Hill radii, above which a step counts as a "gap". */
+  minGapMutualHill: number;
+  /** Chance an asteroid-population belt body is promoted to DwarfPlanet. */
+  dwarfPlanetChance: number;
+  giantAdjacent: {
+    baseProbability: number;
+    /** Added to baseProbability per 100 M⊕ of the adjacent giant, capped at 1. */
+    probabilityPerHundredEarthMasses: number;
+    countRange: { min: number; max: number };
+    cometFraction: number;
+  };
+  outerEdge: {
+    probability: number;
+    countRange: { min: number; max: number };
+    /** AU width of the synthetic gap beyond the outermost body. */
+    widthAU: number;
+    cometFraction: number;
+  };
+}
+
 export enum SpectralType {
   A = "A",
   B = "B",
@@ -293,6 +372,9 @@ export interface GeneratorConfig {
     sigmaMutualHill: number;
   };
   baseSequence: BaseSequenceConfig;
+  giantEvents: Record<Exclude<GiantEventType, "none">, GiantEventDefinition>;
+  noneEventWeight: Partial<Record<SpectralType, number>>;
+  beltGaps: BeltGapConfig;
   /** "Low" orbit altitude as a fraction of the body's radius above its surface. */
   lowOrbitAltitudeFraction: number;
   /** Equilibrium-temperature model + climate-band thresholds (K). */
