@@ -816,10 +816,10 @@ Deno.test("eccentricity model: most planets are near-circular", () => {
 });
 
 Deno.test("eccentricity model: comets remain highly eccentric", () => {
-  // Seed 7 is known to contain a comet (see scan); assert any comet is high-e.
-  const sys = generateSolarSystem({ seed: 7 });
+  // Seed 1 is known to contain a comet (see scan); assert any comet is high-e.
+  const sys = generateSolarSystem({ seed: 1 });
   const comets = allObjects(sys).filter((b) => b.type === ObjectType.Comet);
-  assert(comets.length > 0, "seed 7 should produce at least one comet");
+  assert(comets.length > 0, "seed 1 should produce at least one comet");
   for (const c of comets) {
     assert(
       c.eccentricity >= 0.6,

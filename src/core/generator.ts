@@ -704,6 +704,7 @@ export function makeTerrestrial(
   density: number,
   mass: number,
   type: ObjectType,
+  waterBonus: number = 0,
 ): CelestialObject {
   const id = nextId();
   const tempK = equilibriumTempK(luminosity, orbitAU, config.climate);
@@ -724,7 +725,7 @@ export function makeTerrestrial(
     id,
     name: generateName(rng, type, index),
     type,
-    orbitRadius: r2(orbitAU),
+    orbitRadius: rsig(orbitAU, 6),
     orbitPeriod,
     eccentricity,
     radius,
@@ -732,7 +733,14 @@ export function makeTerrestrial(
     equilibriumTempK: rsig(tempK),
     climateClass: climateClassFor(tempK, config.climate),
     settlementCap: settlementCap(type, radius, config, 0, frostLineAU),
-    deposits: generateDeposits(rng, type, config, orbitAU, frostLineAU),
+    deposits: generateDeposits(
+      rng,
+      type,
+      config,
+      orbitAU,
+      frostLineAU,
+      waterBonus,
+    ),
     moons: Array.from(
       { length: moonCount },
       (_, i) =>
@@ -796,7 +804,7 @@ function makeGasGiant(
     id,
     name: generateName(rng, type, index),
     type,
-    orbitRadius: r2(orbitAU),
+    orbitRadius: rsig(orbitAU, 6),
     orbitPeriod,
     eccentricity,
     radius,
@@ -879,7 +887,7 @@ function makeIceGiant(
     id,
     name: generateName(rng, type, index),
     type,
-    orbitRadius: r2(orbitAU),
+    orbitRadius: rsig(orbitAU, 6),
     orbitPeriod,
     eccentricity,
     radius,
@@ -949,7 +957,7 @@ function makeAsteroid(
     id: nextId(),
     name: generateName(rng, type, index),
     type,
-    orbitRadius: r2(orbitAU),
+    orbitRadius: rsig(orbitAU, 6),
     orbitPeriod: Math.max(
       1,
       Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -991,7 +999,7 @@ function makeComet(
     id: nextId(),
     name: generateName(rng, ObjectType.Comet, index),
     type: ObjectType.Comet,
-    orbitRadius: r2(orbitAU),
+    orbitRadius: rsig(orbitAU, 6),
     orbitPeriod: Math.max(
       1,
       Math.round(Math.sqrt(orbitAU ** 3 / starMass) * 365),
@@ -1060,6 +1068,7 @@ export function generateSolarSystem(
         spec.density,
         spec.mass,
         spec.resolvedType,
+        spec.waterBonus,
       );
     } else if (spec.population === "gasGiant") {
       obj = makeGasGiant(

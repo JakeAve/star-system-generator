@@ -44,8 +44,16 @@ export function standardNormal(rng: RNG): number {
 /**
  * Draw Δ — the dynamical spacing in mutual Hill radii between adjacent bodies —
  * from a clamped log-normal fitted to the target mean and standard deviation.
- * Guaranteed ≥ floorMutualHill (the dynamical-stability limit).
+ * Guaranteed ≥ floorMutualHill (the dynamical-stability limit). Clamped
+ * draws land at floor · (1 + FLOOR_CLAMP_SAFETY_MARGIN) rather than exactly
+ * at the floor: the orbit this Δ produces gets rounded (r2/rsig) before it
+ * reaches a CelestialObject, and rounding two nearby orbits that are exactly
+ * floor-separated in continuous space can tip their *rounded* separation
+ * fractionally under the floor. The margin absorbs that without materially
+ * shifting the spacing distribution.
  */
+const FLOOR_CLAMP_SAFETY_MARGIN = 0.01;
+
 export function drawDynamicalSpacing(
   rng: RNG,
   cfg: {
@@ -59,7 +67,7 @@ export function drawDynamicalSpacing(
   const sigmaLn = Math.sqrt(Math.log(1 + (s / m) ** 2));
   const muLn = Math.log(m) - (sigmaLn * sigmaLn) / 2;
   const draw = Math.exp(muLn + sigmaLn * standardNormal(rng));
-  return Math.max(cfg.floorMutualHill, draw);
+  return Math.max(cfg.floorMutualHill * (1 + FLOOR_CLAMP_SAFETY_MARGIN), draw);
 }
 
 /**

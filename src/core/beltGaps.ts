@@ -15,6 +15,14 @@ interface Gap {
   highAU: number;
   /** Set when one side of the gap is a giant — drives probability/density scaling. */
   giantMassEarth?: number;
+  /** Mass of the real body sitting at `lowAU` — used for the Hill-floor check. */
+  innerMassEarth: number;
+  /**
+   * Mass of the real body sitting at `highAU`. Undefined for the
+   * always-present outer-edge gap, whose `highAU` is just an edge marker
+   * with no body there to check against.
+   */
+  outerMassEarth?: number;
 }
 
 function isGiant(spec: BodySpec): boolean {
@@ -49,6 +57,8 @@ function findGaps(
         lowAU: inner.orbitAU,
         highAU: outer.orbitAU,
         giantMassEarth,
+        innerMassEarth: inner.mass,
+        outerMassEarth: outer.mass,
       });
     }
   }
@@ -56,8 +66,64 @@ function findGaps(
   gaps.push({
     lowAU: last.orbitAU,
     highAU: last.orbitAU + cfg.beltGaps.outerEdge.widthAU,
+    giantMassEarth: isGiant(last) ? last.mass : undefined,
+    innerMassEarth: last.mass,
   });
   return gaps;
+}
+
+// Builders round orbitAU (rsig, 6 significant figures) before it lands on
+// the final CelestialObject; targeting the floor exactly here can round
+// down just past it. Padding the target by this much absorbs that rounding.
+const ORBIT_ROUNDING_SAFETY_MARGIN = 0.02;
+// At very small orbits (well inside 1 AU) the mutual-Hill radius itself is
+// tiny, so the Hill-floor-plus-margin check above can be satisfied by two
+// orbits separated by far less than rounding can resolve — they'd then
+// round to (near-)identical orbitAU. Require this minimum raw separation too.
+const MIN_RAW_SEPARATION_AU = 0.015;
+// Bounded retries per belt body before giving up and dropping it — placing
+// one fewer body in a gap is preferable to placing one that violates the
+// dynamical-spacing floor against a neighbour.
+const MAX_ORBIT_DRAW_ATTEMPTS = 30;
+
+/**
+ * Draws a belt-body orbit within [bandMin, bandMax], retrying until the
+ * candidate clears `floorMutualHill` mutual-Hill-radii of separation
+ * (mutualHillRadius, same helper the rest of the file uses) from every
+ * anchor — the gap's bordering bodies (inner always, outer when the gap
+ * isn't the outer edge) and any belt bodies already placed earlier in this
+ * same gap. Returns null if no draw clears the floor within the retry
+ * budget (e.g. an unusually massive bordering giant), so the caller can
+ * simply skip that body rather than place a sub-floor one.
+ */
+function drawBeltOrbitAU(
+  rng: RNG,
+  bandMin: number,
+  bandMax: number,
+  bodyMass: number,
+  anchors: { orbitAU: number; mass: number }[],
+  starMassSolar: number,
+  floorMutualHill: number,
+): number | null {
+  const targetFloor = floorMutualHill + ORBIT_ROUNDING_SAFETY_MARGIN;
+  for (let attempt = 0; attempt < MAX_ORBIT_DRAW_ATTEMPTS; attempt++) {
+    const orbitAU = rng.float(bandMin, bandMax);
+    const clearsAll = anchors.every((anchor) => {
+      const rawSep = Math.abs(orbitAU - anchor.orbitAU);
+      if (rawSep < MIN_RAW_SEPARATION_AU) return false;
+      const mutualHill = mutualHillRadius(
+        anchor.mass,
+        bodyMass,
+        anchor.orbitAU,
+        orbitAU,
+        starMassSolar,
+      );
+      const sepInMutualHill = rawSep / mutualHill;
+      return sepInMutualHill >= targetFloor;
+    });
+    if (clearsAll) return orbitAU;
+  }
+  return null;
 }
 
 /**
@@ -66,6 +132,10 @@ function findGaps(
  * caller), identifies dynamical gaps, and independently rolls a belt for
  * each — giant-adjacent gaps scale probability/count with the adjacent
  * giant's mass; the always-present outer-edge gap rolls at a flat rate.
+ * Within a gap, each belt body's orbit is Hill-floor-checked against the
+ * gap's bordering bodies and every belt body already placed in that same
+ * gap (see drawBeltOrbitAU) — bodies that can't find a safe orbit within
+ * the retry budget are dropped rather than placed sub-floor.
  * `extraBeltMass` (grandTack's converted swept mass) forces whichever gap
  * is nearest `nearAU` to fire, with a count bonus proportional to
  * `massEarth`. Returns only the new belt BodySpecs — the caller
@@ -123,17 +193,34 @@ export function placeBeltsInGaps(
     const bandMin = gap.lowAU + gapWidth * 0.1;
     const bandMax = gap.highAU - gapWidth * 0.1;
 
+    const anchors: { orbitAU: number; mass: number }[] = [
+      { orbitAU: gap.lowAU, mass: gap.innerMassEarth },
+      ...(gap.outerMassEarth !== undefined
+        ? [{ orbitAU: gap.highAU, mass: gap.outerMassEarth }]
+        : []),
+    ];
+
     for (let n = 0; n < count; n++) {
-      const orbitAU = rng.float(bandMin, bandMax);
       const isComet = rng.next() < gc.cometFraction;
       if (isComet) {
         const physics = drawBodyPhysics(
           rng,
           "comet",
-          orbitAU,
+          gap.lowAU,
           cfg,
           star.luminosity,
         );
+        const orbitAU = drawBeltOrbitAU(
+          rng,
+          bandMin,
+          bandMax,
+          physics.mass,
+          anchors,
+          star.mass,
+          cfg.dynamicalSpacing.floorMutualHill,
+        );
+        if (orbitAU === null) continue;
+        anchors.push({ orbitAU, mass: physics.mass });
         belts.push({
           population: "comet",
           resolvedType: physics.resolvedType,
@@ -157,6 +244,17 @@ export function placeBeltsInGaps(
           cfg,
           cfg.beltGaps.dwarfPlanetChance,
         );
+        const orbitAU = drawBeltOrbitAU(
+          rng,
+          bandMin,
+          bandMax,
+          physics.mass,
+          anchors,
+          star.mass,
+          cfg.dynamicalSpacing.floorMutualHill,
+        );
+        if (orbitAU === null) continue;
+        anchors.push({ orbitAU, mass: physics.mass });
         belts.push({
           population: "asteroid",
           resolvedType: physics.resolvedType,
