@@ -96,3 +96,44 @@ Deno.test("placeGiantCluster: deterministic for a fixed seed", () => {
   const b = placeGiantCluster(new RNG(9), event, star, DEFAULT_CONFIG, 4.0);
   assertEquals(a, b);
 });
+
+Deno.test("placeGiantCluster: stops chaining giants past maxGiantOrbitAU", () => {
+  const star = makeStar(); // 1 M☉, HZ 1 AU
+  const event = {
+    ...DEFAULT_CONFIG.giantEvents.dynamicallyCold,
+    giantCount: { min: 4, max: 4 },
+    giantTypeMix: { gasGiant: 1, iceGiant: 0 },
+  };
+  for (let seed = 0; seed < 50; seed++) {
+    const specs = placeGiantCluster(
+      new RNG(seed),
+      event,
+      star,
+      DEFAULT_CONFIG,
+      200, // first giant close to the ceiling: chain must stop early
+    );
+    assert(specs.length >= 1, "the first giant is always placed");
+    assert(
+      specs.length < 4,
+      `chain should hit the 250 AU ceiling before 4 giants, placed ${specs.length}`,
+    );
+    for (const s of specs) {
+      assert(
+        s.orbitAU <= DEFAULT_CONFIG.maxGiantOrbitAU,
+        `giant at ${s.orbitAU} AU exceeds maxGiantOrbitAU`,
+      );
+    }
+  }
+});
+
+Deno.test("placeGiantCluster: chains starting deep inside the ceiling still place every giant", () => {
+  const star = makeStar();
+  const event = {
+    ...DEFAULT_CONFIG.giantEvents.dynamicallyCold,
+    giantCount: { min: 4, max: 4 },
+    giantTypeMix: { gasGiant: 1, iceGiant: 0 },
+  };
+  // 5 AU start, ratio ≤ ~3.1 per step → worst case ~150 AU, under 250.
+  const specs = placeGiantCluster(new RNG(7), event, star, DEFAULT_CONFIG, 5);
+  assertEquals(specs.length, 4);
+});

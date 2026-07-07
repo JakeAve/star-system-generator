@@ -89,6 +89,9 @@ export function placeGiantCluster(
         star.mass,
         cfg.dynamicalSpacing,
       );
+      // Ceiling: drop this giant and everything beyond it rather than
+      // chain past where real wide-orbit planets are found.
+      if (orbitAU > cfg.maxGiantOrbitAU) break;
     }
     specs.push({ ...body, orbitAU, index: i });
     prevMass = body.mass;

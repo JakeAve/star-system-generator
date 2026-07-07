@@ -257,6 +257,13 @@ export interface GeneratorConfig {
   richDepositChance: number;
   /** frostLine AU = habitableZoneAU × this */
   frostLineAUFactor: number;
+  /**
+   * Ceiling (AU) for giant-cluster chaining: placeGiantCluster stops adding
+   * giants once the next spaced orbit exceeds this. Securely-imaged wide
+   * planets cluster below ~100–250 AU (HR 8799 b: 68 AU); the handful of
+   * claimed >500 AU companions are oddballs, not a population to emulate.
+   */
+  maxGiantOrbitAU: number;
   radiusRanges: {
     rockyPlanet: { min: number; max: number };
     gasGiant: { min: number; max: number };
