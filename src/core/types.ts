@@ -316,6 +316,14 @@ export interface GeneratorConfig {
     floorMutualHill: number;
     meanMutualHill: number;
     sigmaMutualHill: number;
+    /**
+     * Hard cap on the orbit ratio a_outer/a_inner one spacing step may
+     * produce from its Δ draw. Adjacent-planet semi-major-axis ratios in
+     * known systems: solar-system giants 1.6–1.9, Kepler pairs mostly < 2,
+     * RV giant pairs ~2–3. The floor overrides this cap when a heavy pair
+     * needs more room (up to the module hard ceiling in spacing.ts).
+     */
+    maxOrbitRatio: number;
   };
   baseSequence: BaseSequenceConfig;
   giantEvents: Record<Exclude<GiantEventType, "none">, GiantEventDefinition>;

@@ -71,6 +71,17 @@ export function drawDynamicalSpacing(
 }
 
 /**
+ * Hard ceiling on the orbit ratio one spacing step may produce, even when
+ * honoring floorMutualHill would demand more (very massive pairs around
+ * low-mass stars). Real systems in that regime — e.g. GJ 876's giant pair —
+ * sit closer than the classical stability floor, protected by resonance,
+ * so we accept sub-floor spacing rather than a runaway orbit chain.
+ * (Pre-0.19 the clamp was k ≤ 0.9, i.e. ratio ≤ 19, which let giant chains
+ * run away to thousands of AU.)
+ */
+export const MAX_FLOOR_ORBIT_RATIO = 4;
+
+/**
  * Advances one Hill-radius-spaced step: draws Δ, computes the mass-dependent
  * mutual-Hill factor, and returns the next (outer) orbit given the inner
  * orbit already placed. Factored out of spaceOrbits so callers that must
@@ -79,8 +90,9 @@ export function drawDynamicalSpacing(
  * assembleBaseSequence in generator.ts) can drive the recurrence one step at
  * a time instead of needing the full mass sequence up front.
  *
- * See the spaceOrbits docstring for the k-clamp caveat: the realized spacing
- * can undershoot floorMutualHill for very massive adjacent pairs.
+ * See the spaceOrbits docstring for the ratio-cap semantics: the realized spacing
+ * can undershoot floorMutualHill only when the floor would demand an orbit ratio
+ * above MAX_FLOOR_ORBIT_RATIO (very massive pairs around low-mass stars, e.g. GJ 876).
  */
 export function nextSpacedOrbit(
   rng: RNG,
@@ -92,11 +104,22 @@ export function nextSpacedOrbit(
     floorMutualHill: number;
     meanMutualHill: number;
     sigmaMutualHill: number;
+    maxOrbitRatio: number;
   },
 ): number {
   const delta = drawDynamicalSpacing(rng, cfg);
   const c = hillMassFactor(massInnerEarth, massOuterEarth, starMassSolar);
-  const k = Math.min(0.9, (delta * c) / 2);
+  const kDrawn = (delta * c) / 2;
+  // k maps to the orbit ratio (1+k)/(1-k); inverting, ratio R needs
+  // k = (R-1)/(R+1).
+  const kSoft = (cfg.maxOrbitRatio - 1) / (cfg.maxOrbitRatio + 1);
+  const kHard = (MAX_FLOOR_ORBIT_RATIO - 1) / (MAX_FLOOR_ORBIT_RATIO + 1);
+  // Smallest k that still realizes the stability floor for this pair.
+  const kFloor = (cfg.floorMutualHill * (1 + FLOOR_CLAMP_SAFETY_MARGIN) * c) /
+    2;
+  // Cap the drawn spacing at maxOrbitRatio — but never below what the
+  // floor demands, and never above the hard ceiling.
+  const k = Math.min(kDrawn, Math.min(kHard, Math.max(kSoft, kFloor)));
   return innerOrbitAU * (1 + k) / (1 - k);
 }
 
@@ -109,13 +132,13 @@ export function nextSpacedOrbit(
  * 0.1–5000 M⊕, and a zero mass is out of scope (it degenerates the recurrence).
  *
  * The drawn Δ (from `drawDynamicalSpacing`) is always ≥ `floorMutualHill`, but
- * that floor is NOT guaranteed to survive translation into orbits. The
- * additive recurrence `a_{i} = a_{i-1} * (1+k)/(1-k)` requires `k = Δ·c/2 < 1`
- * to have a finite solution; for very massive adjacent pairs this can fail, so
- * `k` is clamped to 0.9. When the clamp engages, the *realized* mutual-Hill
- * separation of that pair can fall BELOW `floorMutualHill`. This is a known
- * limitation of the current recurrence, to be resolved when the spacer is
- * integrated into the generator (a later plan) — it is not fixed here.
+ * that floor is NOT guaranteed to survive translation into orbits when the pair
+ * is extremely massive relative to the star. The spacing clamping logic is:
+ * the soft cap (maxOrbitRatio) is applied when possible, but the mutual-Hill
+ * floor overrides it when needed (for very heavy pairs), up to the hard ceiling
+ * MAX_FLOOR_ORBIT_RATIO = 4. Beyond that ceiling, sub-floor spacing is accepted
+ * rather than allowing runaway orbit chains (GJ 876 regime: real resonance-protected
+ * systems sit below the classical stability floor).
  */
 export function spaceOrbits(
   rng: RNG,
@@ -126,6 +149,7 @@ export function spaceOrbits(
     floorMutualHill: number;
     meanMutualHill: number;
     sigmaMutualHill: number;
+    maxOrbitRatio: number;
   },
 ): number[] {
   if (massesEarth.length === 0) return [];
@@ -162,6 +186,7 @@ export function routeAroundReservedOrbits(
     floorMutualHill: number;
     meanMutualHill: number;
     sigmaMutualHill: number;
+    maxOrbitRatio: number;
   },
 ): number {
   let orbitAU = candidateOrbitAU;
@@ -205,6 +230,7 @@ export function resolveOverlaps(
     floorMutualHill: number;
     meanMutualHill: number;
     sigmaMutualHill: number;
+    maxOrbitRatio: number;
   },
 ): number[] {
   const orbits = ordered.map((o) => o.orbitAU);

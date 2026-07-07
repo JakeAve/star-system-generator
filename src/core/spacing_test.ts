@@ -3,6 +3,7 @@ import { M_EARTH_IN_SOLAR } from "./generator.ts";
 import {
   drawDynamicalSpacing,
   hillMassFactor,
+  MAX_FLOOR_ORBIT_RATIO,
   mutualHillRadius,
   nextSpacedOrbit,
   resolveOverlaps,
@@ -38,6 +39,7 @@ const SPACING_CFG = {
   floorMutualHill: 10,
   meanMutualHill: 21.7,
   sigmaMutualHill: 9.5,
+  maxOrbitRatio: 2.5,
 };
 
 Deno.test("standardNormal: ~zero mean, ~unit variance over many draws", () => {
@@ -148,8 +150,8 @@ Deno.test("hillMassFactor: matches the cube-root term inside mutualHillRadius", 
   }
 });
 
-Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation)", () => {
-  // Masses/star chosen so delta*c/2 comfortably exceeds 1, forcing k=0.9.
+Deno.test("spaceOrbits: extreme-mass regime hits the hard ratio ceiling and accepts sub-floor spacing", () => {
+  // Masses/star chosen so delta*c/2 comfortably exceeds 1, forcing k=hard ceiling.
   const rng = new RNG(11);
   const masses = [5000, 5000, 5000];
   const innerEdgeAU = 0.1;
@@ -162,7 +164,7 @@ Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation
     SPACING_CFG,
   );
 
-  // Properties that DO still hold even when the clamp engages.
+  // Properties that DO still hold even when the hard ceiling engages.
   assertEquals(orbits.length, masses.length);
   for (const a of orbits) {
     assert(Number.isFinite(a), `orbit ${a} is not finite`);
@@ -171,10 +173,9 @@ Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation
     assert(orbits[i] > orbits[i - 1], `orbit ${i} not greater than ${i - 1}`);
   }
 
-  // Known limitation (deferred to spacer integration, not desired final
-  // behavior): once k is clamped to 0.9, the realized mutual-Hill separation
-  // of the clamped pair can fall BELOW floorMutualHill. This test pins that
-  // clamp behavior so a future fix is a deliberate, visible change.
+  // When the hard ceiling MAX_FLOOR_ORBIT_RATIO engages, the realized
+  // mutual-Hill separation can fall BELOW floorMutualHill (GJ 876 regime):
+  // we accept sub-floor spacing rather than a runaway orbit chain.
   const rh = mutualHillRadius(
     masses[0],
     masses[1],
@@ -185,8 +186,16 @@ Deno.test("spaceOrbits: heavy-mass regime triggers the k-clamp (known limitation
   const realizedSpacingInMutualHill = (orbits[1] - orbits[0]) / rh;
   assert(
     realizedSpacingInMutualHill < SPACING_CFG.floorMutualHill,
-    `expected clamp to undershoot the floor, got ${realizedSpacingInMutualHill}`,
+    `expected hard ceiling to accept sub-floor spacing, got ${realizedSpacingInMutualHill}`,
   );
+
+  // Verify the orbit ratio is pinned at the hard ceiling.
+  for (let i = 1; i < orbits.length; i++) {
+    assert(
+      orbits[i] / orbits[i - 1] <= MAX_FLOOR_ORBIT_RATIO + 1e-9,
+      `step ratio ${orbits[i] / orbits[i - 1]} exceeds the hard ceiling`,
+    );
+  }
 });
 
 Deno.test("nextSpacedOrbit: matches spaceOrbits' per-step output exactly (same RNG draw)", () => {
@@ -311,4 +320,69 @@ Deno.test("resolveOverlaps: returns the same-length array in the same order", ()
   const orbits = resolveOverlaps(rng, ordered, 1, SPACING_CFG);
   assertEquals(orbits.length, 4);
   for (let i = 1; i < orbits.length; i++) assert(orbits[i] > orbits[i - 1]);
+});
+
+Deno.test("nextSpacedOrbit: giant pairs are capped at maxOrbitRatio when the floor permits", () => {
+  // 300+300 M⊕ around 1 M☉: kFloor≈0.425 < kSoft≈0.4286, so the soft cap binds.
+  const rng = new RNG(31);
+  for (let i = 0; i < 1000; i++) {
+    const inner = 5.0;
+    const outer = nextSpacedOrbit(rng, 300, 300, inner, 1, SPACING_CFG);
+    const ratio = outer / inner;
+    assert(
+      ratio <= SPACING_CFG.maxOrbitRatio + 1e-9,
+      `ratio ${ratio} exceeds maxOrbitRatio`,
+    );
+    const rh = mutualHillRadius(300, 300, inner, outer, 1);
+    const sep = (outer - inner) / rh;
+    assert(
+      sep >= SPACING_CFG.floorMutualHill - 1e-6,
+      `capped spacing fell below the floor: ${sep}`,
+    );
+  }
+});
+
+Deno.test("nextSpacedOrbit: heaviest pairs exceed the soft cap only as far as the floor demands", () => {
+  // 527+527 M⊕ (both gas giants at radius/density band max) around 1 M☉:
+  // kFloor≈0.514 > kSoft, so ratio lands at ≈3.12 — floor still honored.
+  const rng = new RNG(32);
+  for (let i = 0; i < 1000; i++) {
+    const inner = 5.0;
+    const outer = nextSpacedOrbit(rng, 527, 527, inner, 1, SPACING_CFG);
+    const ratio = outer / inner;
+    assert(ratio <= 3.13, `ratio ${ratio} exceeds the floor-demanded 3.12`);
+    const rh = mutualHillRadius(527, 527, inner, outer, 1);
+    const sep = (outer - inner) / rh;
+    assert(
+      sep >= SPACING_CFG.floorMutualHill - 1e-6,
+      `spacing fell below the floor: ${sep}`,
+    );
+  }
+});
+
+Deno.test("nextSpacedOrbit: hard ratio ceiling accepts sub-floor spacing for extreme pairs (GJ 876 regime)", () => {
+  // 400+400 M⊕ around a 0.12 M☉ star: honoring the floor would need
+  // ratio > 4 (kFloor≈0.95). The hard ceiling pins the ratio at exactly 4
+  // and the realized separation is deliberately sub-floor.
+  const rng = new RNG(33);
+  const inner = 0.2;
+  const outer = nextSpacedOrbit(rng, 400, 400, inner, 0.12, SPACING_CFG);
+  assertAlmostEquals(outer / inner, MAX_FLOOR_ORBIT_RATIO, 1e-9);
+  const rh = mutualHillRadius(400, 400, inner, outer, 0.12);
+  assert(
+    (outer - inner) / rh < SPACING_CFG.floorMutualHill,
+    "expected deliberate sub-floor spacing in the hard-ceiling regime",
+  );
+});
+
+Deno.test("nextSpacedOrbit: terrestrial pairs are unaffected by the cap", () => {
+  // 1+1 M⊕ at 1 AU: kDrawn is far below every cap, so the formula reduces
+  // to the pre-cap recurrence a·(1+k)/(1-k) with k = Δ·c/2 exactly.
+  const rngA = new RNG(34);
+  const outer = nextSpacedOrbit(rngA, 1, 1, 1.0, 1, SPACING_CFG);
+  const rngB = new RNG(34);
+  const delta = drawDynamicalSpacing(rngB, SPACING_CFG);
+  const c = hillMassFactor(1, 1, 1);
+  const k = (delta * c) / 2;
+  assertAlmostEquals(outer, (1 + k) / (1 - k), 1e-12);
 });

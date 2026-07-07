@@ -294,6 +294,7 @@ const DYNAMICAL_SPACING = {
   floorMutualHill: 10,
   meanMutualHill: 21.7,
   sigmaMutualHill: 9.5,
+  maxOrbitRatio: 2.5,
 };
 
 // ── Base sequence (emergent terrestrial mass architecture) ─────────────────────
