@@ -159,7 +159,7 @@ Deno.test("architecture: class rates still land in reasonable bands when giant-e
   );
 });
 
-Deno.test("spacing: zero sub-floor (overlapping) adjacent pairs across the full batch, including giants and belts", () => {
+Deno.test("spacing: major pairs respect the floor (or the hard ratio ceiling); debris respects planet clearance", () => {
   let checkedPairs = 0;
   for (let seed = 1; seed <= 500; seed++) {
     const system = generateSolarSystem({ seed });
@@ -215,6 +215,55 @@ Deno.test("spacing: zero sub-floor (overlapping) adjacent pairs across the full 
     checkedPairs > 1000,
     `too few adjacent pairs checked: ${checkedPairs}`,
   );
+});
+
+Deno.test("orbits: giant chains no longer run away — outermost planet stays bounded", () => {
+  let over100 = 0;
+  let systemsWithPlanets = 0;
+  for (let seed = 1; seed <= 500; seed++) {
+    const system = generateSolarSystem({ seed });
+    const planets = system.objects.filter((o) => MAJOR_TYPES.has(o.type));
+    if (planets.length === 0) continue;
+    systemsWithPlanets++;
+    const outermost = planets[planets.length - 1].orbitRadius;
+    // Hard bound: maxGiantOrbitAU (250) plus one routing/repair step
+    // (ratio ≤ ~3.1 in the floor-demanding regime) — nothing legitimate
+    // lands past ~700 AU. Pre-fix worst case was 637,007 AU.
+    assert(
+      outermost < 700,
+      `seed ${seed}: outermost planet at ${outermost} AU`,
+    );
+    if (outermost > 100) over100++;
+  }
+  // Wide-orbit systems exist (HR 8799 analogs) but are a small tail.
+  // Pre-fix this was 9.2%.
+  assert(
+    over100 / systemsWithPlanets <= 0.06,
+    `${over100}/${systemsWithPlanets} systems have their outermost planet past 100 AU`,
+  );
+});
+
+Deno.test("belts: small bodies are near-universal and dense", () => {
+  const counts: number[] = [];
+  for (let seed = 1; seed <= 500; seed++) {
+    const system = generateSolarSystem({ seed });
+    counts.push(
+      system.objects.filter(
+        (o) => o.type === ObjectType.Asteroid || o.type === ObjectType.Comet,
+      ).length,
+    );
+  }
+  const zero = counts.filter((c) => c === 0).length;
+  const atLeastDozen = counts.filter((c) => c >= 12).length;
+  const median = [...counts].sort((a, b) => a - b)[250];
+  // outerEdge fires at 0.95 with >=12 bodies; drops against borders are
+  // rare now that clearance is 6 and the band scales with the last orbit.
+  assert(zero / 500 <= 0.10, `${zero}/500 systems have zero small bodies`);
+  assert(
+    atLeastDozen / 500 >= 0.85,
+    `only ${atLeastDozen}/500 systems have >=12 small bodies`,
+  );
+  assert(median >= 12, `median small-body count ${median} below 12`);
 });
 
 Deno.test("belts: count distribution is not universally zero and not universally capped at a fixed number", () => {
