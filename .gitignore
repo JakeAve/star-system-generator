@@ -11,6 +11,8 @@ app/*.bundle.js
 # Local travel-routing benchmarks & reports — keep out of the remote repo
 bench
 
+.worktrees
+
 # Don't commit claude superpowers in the repo
 docs
 publish-debug.sh
