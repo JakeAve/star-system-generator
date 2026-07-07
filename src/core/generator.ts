@@ -1046,7 +1046,27 @@ export function generateSolarSystem(
   const frostLineAU = star.habitableZoneAU * cfg.frostLineAUFactor;
 
   // Stage A: roll the giant event and draw every RNG value each body needs.
-  const { specs, giantEvent } = assembleBodySpecs(rng, star, cfg, frostLineAU);
+  const { specs: rawSpecs, giantEvent } = assembleBodySpecs(
+    rng,
+    star,
+    cfg,
+    frostLineAU,
+  );
+  // Final safety net: drop any major body that still exceeds
+  // maxSystemOrbitAU despite every per-step/per-pass bound upstream (see
+  // the config field's doc comment for the compounding scenario this
+  // catches). Belts are unaffected — they're excluded from this filter and
+  // anchor to whatever major bodies survive it.
+  const MAJOR_POPULATIONS = new Set<BodySpec["population"]>([
+    "terrestrial",
+    "gasGiant",
+    "iceGiant",
+  ]);
+  const specs = rawSpecs.filter(
+    (s) =>
+      !MAJOR_POPULATIONS.has(s.population) ||
+      s.orbitAU <= cfg.maxSystemOrbitAU,
+  );
 
   // Stage B: build each body from its already-drawn spec. (unchanged)
   const objects: CelestialObject[] = specs.map((spec) => {

@@ -175,6 +175,19 @@ export function spaceOrbits(
  * giant via nextSpacedOrbit — guaranteeing it lands strictly outside. Walks
  * reservedOrbits in ascending order so a candidate routed past one giant is
  * then checked against the next (further-out) one in the same pass.
+ *
+ * Total displacement from the pre-routing orbit is capped at
+ * MAX_FLOOR_ORBIT_RATIO. Without this, a tightly-Hill-packed giant cluster
+ * (e.g. several giants around a low-mass star, each already spaced from the
+ * previous by a hard-ceiling ratio) can cascade: routing a small candidate
+ * past giant_i via the same recurrence that placed giant_(i+1) from giant_i
+ * tends to land the candidate almost exactly at giant_(i+1)'s orbit,
+ * triggering another reroute, then another — compounding into a runaway
+ * thousands of AU out (observed: a 4-giant dynamicallyCold M-dwarf system
+ * pushed a terrestrial candidate from ~1 AU to over 1000 AU). Once the cap
+ * is hit, remaining giants are accepted at whatever (possibly sub-floor)
+ * separation results, the same "accept sub-floor beyond a ceiling" trade
+ * nextSpacedOrbit itself makes for a single pairwise step.
  */
 export function routeAroundReservedOrbits(
   rng: RNG,
@@ -190,8 +203,10 @@ export function routeAroundReservedOrbits(
   },
 ): number {
   let orbitAU = candidateOrbitAU;
+  const ceilingAU = candidateOrbitAU * MAX_FLOOR_ORBIT_RATIO;
   const sorted = [...reservedOrbits].sort((a, b) => a.orbitAU - b.orbitAU);
   for (const giant of sorted) {
+    if (orbitAU >= ceilingAU) break;
     const mutualHill = mutualHillRadius(
       candidateMassEarth,
       giant.mass,
@@ -201,13 +216,16 @@ export function routeAroundReservedOrbits(
     );
     const sepInMutualHill = Math.abs(orbitAU - giant.orbitAU) / mutualHill;
     if (sepInMutualHill < cfg.floorMutualHill) {
-      orbitAU = nextSpacedOrbit(
-        rng,
-        giant.mass,
-        candidateMassEarth,
-        giant.orbitAU,
-        starMassSolar,
-        cfg,
+      orbitAU = Math.min(
+        nextSpacedOrbit(
+          rng,
+          giant.mass,
+          candidateMassEarth,
+          giant.orbitAU,
+          starMassSolar,
+          cfg,
+        ),
+        ceilingAU,
       );
     }
   }

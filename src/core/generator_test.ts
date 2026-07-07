@@ -1436,3 +1436,29 @@ Deno.test("assembleBodySpecs: deterministic for a fixed seed", () => {
   const b = assembleBodySpecs(new RNG(9), star, DEFAULT_CONFIG, 2.7);
   assertEquals(a, b);
 });
+
+Deno.test("generateSolarSystem: no major body exceeds maxSystemOrbitAU, even in known-pathological seeds", () => {
+  // Seed 3823 (M dwarf, dynamicallyCold, 4 giants) is a confirmed regression
+  // fixture: routing a terrestrial candidate past a tightly-Hill-packed
+  // giant chain, then resolveOverlaps' unbounded final repair pass, used to
+  // cascade a body out to 1900+ AU. maxSystemOrbitAU is the last-resort
+  // safety net that catches this regardless of which upstream function
+  // produced the runaway.
+  const MAJOR_TYPES = new Set([
+    ObjectType.RockyPlanet,
+    ObjectType.SuperEarth,
+    ObjectType.SubNeptune,
+    ObjectType.GasGiant,
+    ObjectType.IceGiant,
+  ]);
+  for (const seed of [3823, 1, 7, 42, 100, 500, 1000, 2500]) {
+    const system = generateSolarSystem({ seed });
+    for (const o of system.objects) {
+      if (!MAJOR_TYPES.has(o.type)) continue;
+      assert(
+        o.orbitRadius <= DEFAULT_CONFIG.maxSystemOrbitAU,
+        `seed ${seed}: ${o.type} at ${o.orbitRadius} AU exceeds maxSystemOrbitAU`,
+      );
+    }
+  }
+});

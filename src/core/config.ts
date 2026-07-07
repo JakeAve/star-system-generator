@@ -428,6 +428,7 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   richDepositChance: 0.25,
   frostLineAUFactor: 2.7,
   maxGiantOrbitAU: 250,
+  maxSystemOrbitAU: 650,
   radiusRanges: RADIUS_RANGES,
   densityRanges: DENSITY_RANGES,
   eccentricityDefaults: ECCENTRICITY_DEFAULTS,

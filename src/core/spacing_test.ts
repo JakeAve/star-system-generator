@@ -288,6 +288,53 @@ Deno.test("routeAroundReservedOrbits: routes around multiple giants in ascending
   }
 });
 
+Deno.test("routeAroundReservedOrbits: caps total cascade displacement at MAX_FLOOR_ORBIT_RATIO even through many tightly-packed giants", () => {
+  // Regression for a real generated system (dynamicallyCold, M dwarf, 4
+  // giants): routing a low-mass candidate past a chain of massive giants
+  // around a low-mass star could cascade through every giant in turn — each
+  // hard-ceiling reroute lands the candidate almost exactly at the next
+  // giant's orbit, since both are governed by the same recurrence used to
+  // space the giants from each other in the first place — pushing the
+  // candidate from ~1 AU to 1000+ AU. The routed result must never exceed
+  // candidateOrbitAU * MAX_FLOOR_ORBIT_RATIO, no matter how many giants it
+  // has to clear.
+  const starMassSolar = 0.1; // M dwarf — small denominator inflates c, forcing the hard ceiling
+  const giantMass = 300;
+  const candidateOrbitAU = 1.0;
+  const candidateMassEarth = 1;
+  for (let seed = 0; seed < 200; seed++) {
+    const rng = new RNG(seed);
+    // 4 giants, each spaced from the previous via the same recurrence
+    // placeGiantCluster uses — reproduces the near-collision geometry that
+    // triggers the cascade.
+    const reserved: { orbitAU: number; mass: number }[] = [];
+    let orbitAU = 2.0;
+    for (let i = 0; i < 4; i++) {
+      reserved.push({ orbitAU, mass: giantMass });
+      orbitAU = nextSpacedOrbit(
+        rng,
+        giantMass,
+        giantMass,
+        orbitAU,
+        starMassSolar,
+        SPACING_CFG,
+      );
+    }
+    const routed = routeAroundReservedOrbits(
+      rng,
+      candidateOrbitAU,
+      candidateMassEarth,
+      starMassSolar,
+      reserved,
+      SPACING_CFG,
+    );
+    assert(
+      routed <= candidateOrbitAU * MAX_FLOOR_ORBIT_RATIO + 1e-6,
+      `seed ${seed}: routed orbit ${routed} exceeds the ${MAX_FLOOR_ORBIT_RATIO}x cascade cap (candidate started at ${candidateOrbitAU} AU)`,
+    );
+  }
+});
+
 Deno.test("resolveOverlaps: leaves an already-valid sequence unchanged", () => {
   const rng = new RNG(4);
   const ordered = [{ orbitAU: 0.1, mass: 1 }, { orbitAU: 1.0, mass: 1 }, {

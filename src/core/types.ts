@@ -287,6 +287,21 @@ export interface GeneratorConfig {
    * claimed >500 AU companions are oddballs, not a population to emulate.
    */
   maxGiantOrbitAU: number;
+  /**
+   * Absolute final safety net (AU): any major body (terrestrial/gas
+   * giant/ice giant) whose assembled orbit exceeds this is dropped rather
+   * than built. maxGiantOrbitAU bounds a single giant-cluster chain, and
+   * nextSpacedOrbit/routeAroundReservedOrbits each bound their own
+   * individual step or pass — but those bounds can still compound when a
+   * routed terrestrial planet lands sub-floor near a giant and the final
+   * resolveOverlaps repair pass (which has no bound of its own) pushes it,
+   * and potentially the giant itself, back out. Observed: a 4-giant
+   * dynamicallyCold M-dwarf system cascaded through routing AND repair to
+   * outer bodies past 1900 AU. Set comfortably under the giant ceiling
+   * (250) plus one hard-ceiling-regime repair step (~3.1x ⇒ ~775), so it
+   * only ever discards the pathological tail, never legitimate content.
+   */
+  maxSystemOrbitAU: number;
   radiusRanges: {
     rockyPlanet: { min: number; max: number };
     gasGiant: { min: number; max: number };
