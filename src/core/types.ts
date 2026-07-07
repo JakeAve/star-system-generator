@@ -297,9 +297,14 @@ export interface GeneratorConfig {
    * resolveOverlaps repair pass (which has no bound of its own) pushes it,
    * and potentially the giant itself, back out. Observed: a 4-giant
    * dynamicallyCold M-dwarf system cascaded through routing AND repair to
-   * outer bodies past 1900 AU. Set comfortably under the giant ceiling
-   * (250) plus one hard-ceiling-regime repair step (~3.1x ⇒ ~775), so it
-   * only ever discards the pathological tail, never legitimate content.
+   * outer bodies past 1900 AU. 650 sits below the giant ceiling (250)
+   * doubled-plus-margin, well clear of ordinary content (a giant near the
+   * 250 AU ceiling with the widest legitimate belt band still lands under
+   * 600 AU — see outerEdge.widthFactor), so this only discards the
+   * pathological tail. The lowest surviving body (orbits[0], anchored near
+   * the frost/habitable zone) is never touched by resolveOverlaps or
+   * routeAroundReservedOrbits, so a system can never lose every major body
+   * to this filter.
    */
   maxSystemOrbitAU: number;
   radiusRanges: {
