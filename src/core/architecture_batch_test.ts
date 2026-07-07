@@ -2,7 +2,7 @@ import { assert, assertEquals } from "@std/assert";
 import { classifyArchitecture } from "./architecture.ts";
 import { DEFAULT_CONFIG } from "./config.ts";
 import { generateSolarSystem } from "./generator.ts";
-import { mutualHillRadius } from "./spacing.ts";
+import { MAX_FLOOR_ORBIT_RATIO, mutualHillRadius } from "./spacing.ts";
 import { ArchitectureClass, ObjectType, Resource } from "./types.ts";
 
 const TERRESTRIAL_TYPES = new Set([
@@ -165,10 +165,18 @@ Deno.test("spacing: zero sub-floor (overlapping) adjacent pairs across the full 
       );
       const sepInMutualHill = (outer.orbitRadius - inner.orbitRadius) /
         mutualHill;
+      // A pair may legitimately land sub-floor when honoring the floor would
+      // have demanded an orbit ratio beyond MAX_FLOOR_ORBIT_RATIO — the
+      // hard-ceiling regime (GJ 876 analog) nextSpacedOrbit now accepts
+      // instead of a runaway chain. Belt/debris bodies aren't affected by
+      // that regime yet (Task 3 of this plan reworks belt spacing
+      // separately), so this interim allowance only covers that one case.
+      const ratio = outer.orbitRadius / inner.orbitRadius;
       assert(
         sepInMutualHill >= DEFAULT_CONFIG.dynamicalSpacing.floorMutualHill -
-            1e-6,
-        `seed ${seed}: sub-floor pair at ${inner.orbitRadius}/${outer.orbitRadius} AU (sep=${sepInMutualHill})`,
+              1e-6 ||
+          ratio >= MAX_FLOOR_ORBIT_RATIO - 0.01,
+        `seed ${seed}: sub-floor pair at ${inner.orbitRadius}/${outer.orbitRadius} AU (sep=${sepInMutualHill}, ratio=${ratio})`,
       );
       checkedPairs++;
     }
