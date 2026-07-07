@@ -128,8 +128,24 @@ export interface GiantEventDefinition {
 export interface BeltGapConfig {
   /** Adjacent-body separation, in mutual Hill radii, above which a step counts as a "gap". */
   minGapMutualHill: number;
+  /**
+   * Alternative gap-qualification criterion: a pair-gap also qualifies
+   * when outer.orbitAU / inner.orbitAU meets this ratio. Required for
+   * giant-adjacent gaps: Δ = sep/mutualHill maxes out at 2/c ≈ 20–29
+   * for gas-giant pairs, so a mutual-Hill threshold of 40 alone can
+   * NEVER admit them — yet Mars→Jupiter (ratio 3.4) hosts the real main
+   * belt. Jupiter→Saturn (1.85) stays below it and hosts none.
+   */
+  minGapOrbitRatio: number;
   /** Chance an asteroid-population belt body is promoted to DwarfPlanet. */
   dwarfPlanetChance: number;
+  /**
+   * Mutual-Hill clearance debris must keep from the *planets* bordering
+   * its gap. Looser than dynamicalSpacing.floorMutualHill because debris
+   * doesn't clear its orbit: the real main belt's outer edge sits ~6.6
+   * mutual Hill radii from Jupiter.
+   */
+  planetClearanceMutualHill: number;
   giantAdjacent: {
     baseProbability: number;
     /** Added to baseProbability per 100 M⊕ of the adjacent giant, capped at 1. */
@@ -142,6 +158,13 @@ export interface BeltGapConfig {
     countRange: { min: number; max: number };
     /** AU width of the synthetic gap beyond the outermost body. */
     widthAU: number;
+    /**
+     * The outer-edge band width is max(widthAU, lastOrbit × widthFactor):
+     * Kuiper-analog belts scale with system size (HR 8799's belt spans
+     * ~90–300 AU beyond its 68 AU giant), and a fixed-width band cannot
+     * clear the mutual-Hill clearance of a wide-orbit giant.
+     */
+    widthFactor: number;
     cometFraction: number;
   };
 }

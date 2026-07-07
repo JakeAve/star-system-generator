@@ -396,17 +396,27 @@ const BELT_GAP_CONFIG: GeneratorConfig["beltGaps"] = {
   // ordinary wide-but-normal gap between two small planets doesn't get
   // mistaken for a dynamical gap.
   minGapMutualHill: 40,
+  // Δ maxes out at 2/c ≈ 20-29 next to a gas giant, so the mutual-Hill
+  // gate alone can never fire there; orbit ratio catches those gaps.
+  // Mars→Jupiter (3.4, hosts the main belt) in; Jupiter→Saturn (1.85) out.
+  minGapOrbitRatio: 2.4,
   dwarfPlanetChance: 0.1,
+  // Main-belt outer edge ≈ 6.6 mutual Hill from Jupiter; resonances let
+  // debris live closer to a giant than planet-planet stability allows.
+  planetClearanceMutualHill: 6,
   giantAdjacent: {
-    baseProbability: 0.35,
+    baseProbability: 0.5,
     probabilityPerHundredEarthMasses: 0.15,
-    countRange: { min: 3, max: 15 },
+    countRange: { min: 6, max: 24 },
     cometFraction: 0.25,
   },
+  // Essentially every system retains a planetesimal belt; counts are a
+  // "notable objects" sample of a population that is really millions.
   outerEdge: {
-    probability: 0.5,
-    countRange: { min: 2, max: 10 },
+    probability: 0.95,
+    countRange: { min: 12, max: 30 },
     widthAU: 80,
+    widthFactor: 1.2,
     cometFraction: 0.5,
   },
 };

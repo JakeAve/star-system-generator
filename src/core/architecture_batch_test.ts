@@ -11,6 +11,19 @@ const TERRESTRIAL_TYPES = new Set([
   ObjectType.SubNeptune,
 ]);
 
+// Bodies that clear their own orbit and are Hill-floor-checked against
+// their neighbours at the planet-planet floor. Everything else (asteroids,
+// dwarf planets, comets) is belt debris: it clears bordering *planets* at
+// the looser planetClearanceMutualHill, and isn't Hill-checked against
+// other debris at all (belts pack — see beltGaps.ts).
+const MAJOR_TYPES = new Set([
+  ObjectType.RockyPlanet,
+  ObjectType.SuperEarth,
+  ObjectType.SubNeptune,
+  ObjectType.GasGiant,
+  ObjectType.IceGiant,
+]);
+
 Deno.test("architecture: 500-system batch reproduces the ~80/8/8/1.5% class-rate target", () => {
   const counts: Record<ArchitectureClass, number> = {
     [ArchitectureClass.Similar]: 0,
@@ -156,6 +169,13 @@ Deno.test("spacing: zero sub-floor (overlapping) adjacent pairs across the full 
     for (let i = 1; i < sorted.length; i++) {
       const inner = sorted[i - 1];
       const outer = sorted[i];
+      const innerMajor = MAJOR_TYPES.has(inner.type);
+      const outerMajor = MAJOR_TYPES.has(outer.type);
+      // Debris-vs-debris pairs are never Hill-checked against each other
+      // (belts pack — real analog: collisional families, resonant groups,
+      // Trojans sharing a giant's orbit), so there's nothing to assert here.
+      if (!innerMajor && !outerMajor) continue;
+
       const mutualHill = mutualHillRadius(
         inner.mass,
         outer.mass,
@@ -165,19 +185,29 @@ Deno.test("spacing: zero sub-floor (overlapping) adjacent pairs across the full 
       );
       const sepInMutualHill = (outer.orbitRadius - inner.orbitRadius) /
         mutualHill;
-      // A pair may legitimately land sub-floor when honoring the floor would
-      // have demanded an orbit ratio beyond MAX_FLOOR_ORBIT_RATIO — the
-      // hard-ceiling regime (GJ 876 analog) nextSpacedOrbit now accepts
-      // instead of a runaway chain. Belt/debris bodies aren't affected by
-      // that regime yet (Task 3 of this plan reworks belt spacing
-      // separately), so this interim allowance only covers that one case.
-      const ratio = outer.orbitRadius / inner.orbitRadius;
-      assert(
-        sepInMutualHill >= DEFAULT_CONFIG.dynamicalSpacing.floorMutualHill -
-              1e-6 ||
-          ratio >= MAX_FLOOR_ORBIT_RATIO - 0.01,
-        `seed ${seed}: sub-floor pair at ${inner.orbitRadius}/${outer.orbitRadius} AU (sep=${sepInMutualHill}, ratio=${ratio})`,
-      );
+
+      if (innerMajor && outerMajor) {
+        // A major-major pair may legitimately land sub-floor when honoring
+        // the floor would have demanded an orbit ratio beyond
+        // MAX_FLOOR_ORBIT_RATIO — the hard-ceiling regime (GJ 876 analog)
+        // nextSpacedOrbit now accepts instead of a runaway chain.
+        const ratio = outer.orbitRadius / inner.orbitRadius;
+        assert(
+          sepInMutualHill >= DEFAULT_CONFIG.dynamicalSpacing.floorMutualHill -
+                1e-6 ||
+            ratio >= MAX_FLOOR_ORBIT_RATIO - 0.01,
+          `seed ${seed}: sub-floor major pair at ${inner.orbitRadius}/${outer.orbitRadius} AU (sep=${sepInMutualHill}, ratio=${ratio})`,
+        );
+      } else {
+        // One side is debris bordering a planet: debris clears bordering
+        // planets at the looser planetClearanceMutualHill, not the
+        // planet-planet floor.
+        assert(
+          sepInMutualHill >=
+            DEFAULT_CONFIG.beltGaps.planetClearanceMutualHill - 1e-6,
+          `seed ${seed}: sub-clearance debris/planet pair at ${inner.orbitRadius}/${outer.orbitRadius} AU (sep=${sepInMutualHill})`,
+        );
+      }
       checkedPairs++;
     }
   }

@@ -30,6 +30,15 @@ function isGiant(spec: BodySpec): boolean {
     spec.resolvedType === ObjectType.IceGiant;
 }
 
+/**
+ * Identifies dynamical gaps between adjacent bodies in `ordered`, plus the
+ * always-present outer-edge gap beyond the outermost body. A pair-gap
+ * qualifies when either its mutual-Hill separation exceeds
+ * `minGapMutualHill`, or its orbit ratio (outer/inner) meets
+ * `minGapOrbitRatio` — the latter is required because Δ = sep/mutualHill
+ * has a hard algebraic ceiling next to a gas giant that a mutual-Hill
+ * threshold alone can never clear.
+ */
 function findGaps(
   ordered: BodySpec[],
   star: Star,
@@ -47,7 +56,9 @@ function findGaps(
       star.mass,
     );
     const sepInMutualHill = (outer.orbitAU - inner.orbitAU) / mutualHill;
-    if (sepInMutualHill > cfg.beltGaps.minGapMutualHill) {
+    const qualifies = sepInMutualHill > cfg.beltGaps.minGapMutualHill ||
+      outer.orbitAU / inner.orbitAU >= cfg.beltGaps.minGapOrbitRatio;
+    if (qualifies) {
       const giantMassEarth = isGiant(inner)
         ? inner.mass
         : isGiant(outer)
@@ -63,9 +74,13 @@ function findGaps(
     }
   }
   const last = ordered[ordered.length - 1];
+  const outerWidthAU = Math.max(
+    cfg.beltGaps.outerEdge.widthAU,
+    last.orbitAU * cfg.beltGaps.outerEdge.widthFactor,
+  );
   gaps.push({
     lowAU: last.orbitAU,
-    highAU: last.orbitAU + cfg.beltGaps.outerEdge.widthAU,
+    highAU: last.orbitAU + outerWidthAU,
     giantMassEarth: isGiant(last) ? last.mass : undefined,
     innerMassEarth: last.mass,
   });
@@ -90,11 +105,13 @@ const MAX_ORBIT_DRAW_ATTEMPTS = 30;
  * Draws a belt-body orbit within [bandMin, bandMax], retrying until the
  * candidate clears `floorMutualHill` mutual-Hill-radii of separation
  * (mutualHillRadius, same helper the rest of the file uses) from every
- * anchor — the gap's bordering bodies (inner always, outer when the gap
- * isn't the outer edge) and any belt bodies already placed earlier in this
- * same gap. Returns null if no draw clears the floor within the retry
- * budget (e.g. an unusually massive bordering giant), so the caller can
- * simply skip that body rather than place a sub-floor one.
+ * anchor — the gap's bordering bodies only (inner always, outer when the
+ * gap isn't the outer edge). Debris is never checked against other debris
+ * already placed in the same gap: belts pack (real analog: collisional
+ * families, resonant groups, Trojans sharing Jupiter's orbit). Returns
+ * null if no draw clears the floor within the retry budget (e.g. an
+ * unusually massive bordering giant), so the caller can simply skip that
+ * body rather than place a sub-floor one.
  */
 function drawBeltOrbitAU(
   rng: RNG,
@@ -132,10 +149,11 @@ function drawBeltOrbitAU(
  * caller), identifies dynamical gaps, and independently rolls a belt for
  * each — giant-adjacent gaps scale probability/count with the adjacent
  * giant's mass; the always-present outer-edge gap rolls at a flat rate.
- * Within a gap, each belt body's orbit is Hill-floor-checked against the
- * gap's bordering bodies and every belt body already placed in that same
- * gap (see drawBeltOrbitAU) — bodies that can't find a safe orbit within
- * the retry budget are dropped rather than placed sub-floor.
+ * Within a gap, each belt body's orbit is Hill-floor-checked (at
+ * planetClearanceMutualHill) only against the gap's bordering planets
+ * (see drawBeltOrbitAU) — debris is never checked against other debris,
+ * since belts pack — and bodies that can't find a safe orbit within the
+ * retry budget are dropped rather than placed sub-floor.
  * `extraBeltMass` (grandTack's converted swept mass) forces whichever gap
  * is nearest `nearAU` to fire, with a count bonus proportional to
  * `massEarth`. Returns only the new belt BodySpecs — the caller
@@ -217,10 +235,9 @@ export function placeBeltsInGaps(
           physics.mass,
           anchors,
           star.mass,
-          cfg.dynamicalSpacing.floorMutualHill,
+          cfg.beltGaps.planetClearanceMutualHill,
         );
         if (orbitAU === null) continue;
-        anchors.push({ orbitAU, mass: physics.mass });
         belts.push({
           population: "comet",
           resolvedType: physics.resolvedType,
@@ -251,10 +268,9 @@ export function placeBeltsInGaps(
           physics.mass,
           anchors,
           star.mass,
-          cfg.dynamicalSpacing.floorMutualHill,
+          cfg.beltGaps.planetClearanceMutualHill,
         );
         if (orbitAU === null) continue;
-        anchors.push({ orbitAU, mass: physics.mass });
         belts.push({
           population: "asteroid",
           resolvedType: physics.resolvedType,

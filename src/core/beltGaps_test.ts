@@ -243,3 +243,137 @@ Deno.test("placeBeltsInGaps: deterministic for a fixed seed", () => {
   const b = placeBeltsInGaps(new RNG(9), ordered, star, DEFAULT_CONFIG);
   assertEquals(a, b);
 });
+
+Deno.test("placeBeltsInGaps: a gas-giant-adjacent gap qualifies via minGapOrbitRatio and hosts a main-belt analog", () => {
+  const star = makeStar();
+  // 1 M⊕ at 1.5 AU, 318 M⊕ giant at 10 AU: Δ ≈ 21.6 — below
+  // minGapMutualHill (40) and *provably* below it for ANY outer orbit,
+  // since Δmax = 2/c ≈ 29 for this pair. Only the orbit-ratio criterion
+  // (10/1.5 = 6.7 ≥ 2.4) can admit this gap.
+  const ordered = [
+    spec({ orbitAU: 1.5, mass: 1 }),
+    spec({
+      orbitAU: 10.0,
+      mass: 318,
+      resolvedType: ObjectType.GasGiant,
+      population: "gasGiant",
+    }),
+  ];
+  let sawInteriorBelt = false;
+  for (let seed = 0; seed < 100; seed++) {
+    const belts = placeBeltsInGaps(
+      new RNG(seed),
+      ordered,
+      star,
+      DEFAULT_CONFIG,
+    );
+    for (const b of belts) {
+      const isInterior = b.orbitAU > 1.5 && b.orbitAU < 10.0;
+      if (isInterior) sawInteriorBelt = true;
+      // Clearance check against the belt body's own gap borders: interior
+      // bodies border both planets; outer-edge bodies border only the giant.
+      const borders = isInterior ? ordered : [ordered[1]];
+      for (const border of borders) {
+        const rh = mutualHillRadius(
+          border.mass,
+          b.mass,
+          border.orbitAU,
+          b.orbitAU,
+          star.mass,
+        );
+        const sep = Math.abs(b.orbitAU - border.orbitAU) / rh;
+        assert(
+          sep >= DEFAULT_CONFIG.beltGaps.planetClearanceMutualHill - 0.1,
+          `belt body at ${b.orbitAU} AU inside the clearance of the border at ${border.orbitAU} AU (sep=${sep})`,
+        );
+      }
+    }
+  }
+  assert(
+    sawInteriorBelt,
+    "the gas-giant-adjacent gap never produced a main-belt analog across 100 seeds",
+  );
+});
+
+Deno.test("placeBeltsInGaps: debris packs — pairs may sit closer than the planet-planet floor", () => {
+  const star = makeStar();
+  const ordered = [spec({ orbitAU: 1.0, mass: 1 })];
+  let sawSubFloorPair = false;
+  for (let seed = 0; seed < 100 && !sawSubFloorPair; seed++) {
+    const belts = placeBeltsInGaps(new RNG(seed), ordered, star, DEFAULT_CONFIG)
+      .sort((a, b) => a.orbitAU - b.orbitAU);
+    for (let i = 1; i < belts.length; i++) {
+      const rh = mutualHillRadius(
+        belts[i - 1].mass,
+        belts[i].mass,
+        belts[i - 1].orbitAU,
+        belts[i].orbitAU,
+        star.mass,
+      );
+      if (
+        (belts[i].orbitAU - belts[i - 1].orbitAU) / rh <
+          DEFAULT_CONFIG.dynamicalSpacing.floorMutualHill
+      ) {
+        sawSubFloorPair = true;
+      }
+    }
+  }
+  assert(
+    sawSubFloorPair,
+    "with debris-vs-debris checks removed, dense belts should show sub-floor debris pairs",
+  );
+});
+
+Deno.test("placeBeltsInGaps: outer-edge belt fires nearly always and lands 12-30 bodies", () => {
+  const star = makeStar();
+  const ordered = [spec({ orbitAU: 1.0, mass: 1 })];
+  let fired = 0;
+  for (let seed = 0; seed < 200; seed++) {
+    const belts = placeBeltsInGaps(
+      new RNG(seed),
+      ordered,
+      star,
+      DEFAULT_CONFIG,
+    );
+    if (belts.length === 0) continue;
+    fired++;
+    assert(
+      belts.length >= DEFAULT_CONFIG.beltGaps.outerEdge.countRange.min &&
+        belts.length <= DEFAULT_CONFIG.beltGaps.outerEdge.countRange.max,
+      `belt count ${belts.length} outside the configured 12-30 range`,
+    );
+  }
+  // probability 0.95 over 200 seeds: expect ~190 firings; 175 is > 5σ safe.
+  assert(fired >= 175, `outer-edge belt fired only ${fired}/200 times`);
+});
+
+Deno.test("placeBeltsInGaps: outer-edge band scales with the last orbit so wide giants keep their belt", () => {
+  const star = makeStar();
+  // Max-mass giant at 150 AU: clearance-6 needs ~246 AU — beyond the old
+  // fixed 80 AU band, but inside the scaled band (150 × 1.2 = 180 wide).
+  const ordered = [
+    spec({
+      orbitAU: 150.0,
+      mass: 527,
+      resolvedType: ObjectType.GasGiant,
+      population: "gasGiant",
+    }),
+  ];
+  let sawBelt = false;
+  for (let seed = 0; seed < 50; seed++) {
+    const belts = placeBeltsInGaps(
+      new RNG(seed),
+      ordered,
+      star,
+      DEFAULT_CONFIG,
+    );
+    if (belts.length > 0) sawBelt = true;
+    for (const b of belts) {
+      assert(
+        b.orbitAU > 150.0,
+        `belt at ${b.orbitAU} AU is not outside the giant`,
+      );
+    }
+  }
+  assert(sawBelt, "a 150 AU giant never produced an outer belt in 50 seeds");
+});
