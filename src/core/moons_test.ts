@@ -142,6 +142,71 @@ Deno.test("giant regular system: ordered, spaced, capped, low-ecc, prograde", ()
   }
 });
 
+Deno.test("giant regular system: unsatisfiable mutual-Hill floor at maxRp drops residual mass, never creates it", () => {
+  // Cramped Hill room (small maxHillFraction) + a strict mutual-Hill floor
+  // forces some folded-mass merges to need more clearance than maxRp
+  // leaves, hitting the `continue` that drops the residual mass (moons.ts,
+  // the branch right after "Out of stable room"). Fixed 5-way jupiter-type
+  // split with a tight weight spread keeps shares well above crumbFloor so
+  // the (unrelated) crumb-merge early return doesn't confound the signal.
+  const tightCfg = resolveConfig({
+    moonGeneration: {
+      giantRegular: {
+        jupiterTypeProbability: 1,
+        jupiterType: { count: { min: 5, max: 5 }, maxWeightSpread: 1.2 },
+        mutualHillFloor: 15,
+        maxHillFraction: 0.02,
+      },
+    },
+  });
+  const g = tightCfg.moonGeneration.giantRegular;
+  const hillAU = 0.345;
+  const maxRp = Math.min(
+    g.maxPlanetRadii,
+    g.maxHillFraction * hillAU / (11 * R_EARTH_IN_AU),
+  );
+  let genuineDrops = 0;
+  for (let seed = 0; seed < 300; seed++) {
+    const rng = new RNG(seed);
+    const { majors, budgetPercentile } = drawGiantRegularSystem(
+      rng,
+      318,
+      11,
+      hillAU,
+      2.3,
+      1,
+      tightCfg,
+    );
+    // Recover the drawn budget from the recorded percentile (inverse of the
+    // logistic normalPercentile()) so we can check mass is never *created*,
+    // only ever lost to drops.
+    const z = -Math.log(1 / budgetPercentile - 1) / 1.702;
+    const budget = 318 * g.budgetMassFractionMedian *
+      Math.pow(10, g.budgetSigmaDex * z);
+    const total = majors.reduce((s, m) => s + m.mass, 0);
+    assert(
+      total <= budget * 1.001,
+      `seed ${seed}: emitted mass ${total} exceeds drawn budget ${budget}`,
+    );
+    if (majors.length >= 2 && total < budget * 0.999) genuineDrops++;
+    for (const m of majors) {
+      assert(Number.isFinite(m.mass) && m.mass > 0, `seed ${seed}: bad mass`);
+      assert(
+        Number.isFinite(m.orbitPlanetRadii) &&
+          m.orbitPlanetRadii! <= maxRp + 1e-9,
+        `seed ${seed}: orbit ${m.orbitPlanetRadii} beyond cap ${maxRp}`,
+      );
+    }
+  }
+  // The tight config should force the drop path (majors.length >= 2, so the
+  // mutual-Hill-floor check against an inner neighbor actually ran) often
+  // enough that this isn't a fluke of one seed.
+  assert(
+    genuineDrops > 10,
+    `expected the drop path to fire repeatedly, got ${genuineDrops}/300`,
+  );
+});
+
 Deno.test("giant regular system: fTide scales the budget down", () => {
   const a = drawGiantRegularSystem(new RNG(5), 318, 11, 0.345, 2.3, 1, CFG);
   const b = drawGiantRegularSystem(new RNG(5), 318, 11, 0.345, 2.3, 0.05, CFG);

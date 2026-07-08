@@ -103,8 +103,13 @@ function normalPercentile(z: number): number {
  * dominant + minors), merges sub-crumbFloor shares into the largest moon,
  * then places the survivors inside-out: geometric spacing ratio drawn per
  * step, raised to an 8-mutual-Hill floor, capped at
- * min(maxPlanetRadii, maxHillFraction·r_H). Out-of-room mass merges into
- * the outermost placed moon instead of being emitted.
+ * min(maxPlanetRadii, maxHillFraction·r_H). Mass that would land beyond that
+ * cap merges into the previously placed (outermost) moon instead of being
+ * emitted there, nudging that moon's orbit outward — capped at the same
+ * limit — if needed to keep the mutual-Hill floor against its own inner
+ * neighbor. If even the cap can't satisfy that floor for the merged mass,
+ * the residual mass is dropped from the system rather than left in an
+ * unstable position.
  */
 export function drawGiantRegularSystem(
   rng: RNG,
