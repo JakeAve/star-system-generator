@@ -5,10 +5,16 @@ import type {
   GeneratorConfig,
   MoonGenerationConfig,
   MoonSpec,
+  RingSpec,
 } from "./types.ts";
 import type { RNG } from "./rng.ts";
 import { standardNormal } from "./spacing.ts";
-import { M_EARTH_IN_SOLAR, r3, rsig } from "./generator.ts";
+import {
+  M_EARTH_IN_SOLAR,
+  massFromRadiusDensity,
+  r3,
+  rsig,
+} from "./generator.ts";
 
 /** Earth's radius in AU (6378 km / 1.496e8 km) — planet-radii ↔ AU conversion. */
 export const R_EARTH_IN_AU = 4.2635e-5;
@@ -225,4 +231,113 @@ export function drawGiantRegularSystem(
     });
   }
   return { majors, budgetPercentile };
+}
+
+/** Ring roll for a giant. Rings are gated by the hard gate only, not f_tide. */
+export function drawRings(
+  rng: RNG,
+  parentDensity: number,
+  cfg: GeneratorConfig,
+): RingSpec | undefined {
+  const ringCfg = cfg.moonGeneration.rings;
+  if (rng.next() >= ringCfg.probability) return undefined;
+  const bright = rng.next() < ringCfg.brightFraction;
+  const rocheRp = rocheLimitPlanetRadii(
+    parentDensity,
+    cfg.moonGeneration.ringParticleDensity,
+  );
+  const inner = rng.float(
+    ringCfg.innerPlanetRadii.min,
+    ringCfg.innerPlanetRadii.max,
+  );
+  const band = bright
+    ? ringCfg.brightOuterRocheFraction
+    : ringCfg.faintOuterRocheFraction;
+  const outer = Math.min(
+    rocheRp,
+    Math.max(inner + 0.2, rocheRp * rng.float(band.min, band.max)),
+  );
+  return {
+    innerRadiusPlanetRadii: r3(inner),
+    outerRadiusPlanetRadii: r3(outer),
+    prominence: bright ? "bright" : "faint",
+  };
+}
+
+/**
+ * Small inner moons between the ring outer edge and the innermost major
+ * (Saturn's ring moons / Jupiter's Metis–Thebe family). Count rides the
+ * regular-system budget percentile (bigger systems → more moonlets), ±1
+ * jitter. Negligible mass — NOT drawn from the regular budget. Placed on a
+ * jittered geometric ladder, so orbits are strictly ordered and never collide.
+ */
+export function drawMoonlets(
+  rng: RNG,
+  budgetPercentile: number,
+  ringOuterRp: number,
+  innermostMajorRp: number,
+  cfg: GeneratorConfig,
+): MoonSpec[] {
+  const mc = cfg.moonGeneration.moonlets;
+  const dr = cfg.densityRanges.moon;
+  const lo = ringOuterRp + 0.2;
+  const hi = innermostMajorRp - 0.5;
+  if (hi <= lo) return [];
+  const span = mc.count.max - mc.count.min;
+  let n = Math.round(mc.count.min + span * budgetPercentile) + rng.int(-1, 1);
+  n = Math.max(mc.count.min, Math.min(mc.count.max, n));
+  const specs: MoonSpec[] = [];
+  for (let i = 0; i < n; i++) {
+    // Exponent (i + jitter)/n is strictly increasing per i for jitter ∈ (0.1, 0.9).
+    const aRp = lo * Math.pow(hi / lo, (i + rng.float(0.1, 0.9)) / n);
+    const radius = rsig(rng.float(mc.radiusRe.min, mc.radiusRe.max));
+    const density = rng.float(dr.min, dr.max);
+    specs.push({
+      regime: "moonlet",
+      radius,
+      density: r3(density),
+      mass: massFromRadiusDensity(radius, density),
+      orbitPlanetRadii: r3(aRp),
+      eccentricity: 0,
+      retrograde: false,
+    });
+  }
+  return specs;
+}
+
+/**
+ * Captured irregular tail: Poisson count scaling with Hill radius (bigger
+ * capture cross-section → more survivors) and f_tide; power-law sizes;
+ * wide/eccentric orbits, retrograde-biased (retrogrades are stable farther
+ * out — Domingos et al. 2006). No mutual spacing: real swarms interleave.
+ */
+export function drawIrregulars(
+  rng: RNG,
+  hillAU: number,
+  fTide: number,
+  cfg: GeneratorConfig,
+): MoonSpec[] {
+  const irr = cfg.moonGeneration.irregular;
+  const dr = cfg.densityRanges.moon;
+  const mean = irr.poissonMeanMax * Math.min(1, hillAU / irr.hillRefAU) * fTide;
+  const n = samplePoisson(rng, mean);
+  const specs: MoonSpec[] = [];
+  for (let i = 0; i < n; i++) {
+    const retrograde = rng.next() < irr.retrogradeFraction;
+    const band = retrograde ? irr.retrogradeHillRange : irr.progradeHillRange;
+    const radius = rsig(
+      samplePowerLawRadius(rng, irr.radiusRe.min, irr.radiusRe.max),
+    );
+    const density = rng.float(dr.min, dr.max);
+    specs.push({
+      regime: "irregular",
+      radius,
+      density: r3(density),
+      mass: massFromRadiusDensity(radius, density),
+      orbitHillFraction: r3(rng.float(band.min, band.max)),
+      eccentricity: r3(rng.float(irr.eccentricity.min, irr.eccentricity.max)),
+      retrograde,
+    });
+  }
+  return specs;
 }

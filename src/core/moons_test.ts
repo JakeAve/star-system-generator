@@ -4,6 +4,9 @@ import { DEFAULT_CONFIG } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
 import {
   drawGiantRegularSystem,
+  drawIrregulars,
+  drawMoonlets,
+  drawRings,
   hillRadiusAU,
   passesHardGate,
   R_EARTH_IN_AU,
@@ -213,4 +216,80 @@ Deno.test("giant regular system: fTide scales the budget down", () => {
   const totalA = a.majors.reduce((s, m) => s + m.mass, 0);
   const totalB = b.majors.reduce((s, m) => s + m.mass, 0);
   assert(totalB < totalA, `stunted ${totalB} !< ${totalA}`);
+});
+
+Deno.test("rings: probability honored, geometry inside the ring-zone Roche limit", () => {
+  const never = resolveConfig({
+    moonGeneration: { rings: { probability: 0 } },
+  });
+  assertEquals(drawRings(new RNG(3), 0.18, never), undefined);
+
+  const always = resolveConfig({
+    moonGeneration: { rings: { probability: 1 } },
+  });
+  for (let seed = 0; seed < 30; seed++) {
+    const ring = drawRings(new RNG(seed), 0.18, always)!;
+    const rocheRp = rocheLimitPlanetRadii(
+      0.18,
+      always.moonGeneration.ringParticleDensity,
+    );
+    assert(
+      ring.innerRadiusPlanetRadii >= 1.2 && ring.innerRadiusPlanetRadii <= 1.5,
+    );
+    assert(ring.outerRadiusPlanetRadii > ring.innerRadiusPlanetRadii);
+    assert(ring.outerRadiusPlanetRadii <= rocheRp + 1e-9);
+    assert(ring.prominence === "faint" || ring.prominence === "bright");
+  }
+});
+
+Deno.test("moonlets: count in band, orbits ordered between rings and innermost major", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const ms = drawMoonlets(new RNG(seed), 0.5, 2.3, 6.0, CFG);
+    const c = CFG.moonGeneration.moonlets;
+    assert(ms.length >= c.count.min && ms.length <= c.count.max);
+    let prev = 2.3;
+    for (const m of ms) {
+      assertEquals(m.regime, "moonlet");
+      assertEquals(m.retrograde, false);
+      assert(m.radius >= c.radiusRe.min && m.radius <= c.radiusRe.max);
+      assert(m.orbitPlanetRadii! > prev, "ordered");
+      assert(m.orbitPlanetRadii! < 6.0, "inside innermost major");
+      prev = m.orbitPlanetRadii!;
+    }
+  }
+});
+
+Deno.test("moonlets: no room → none", () => {
+  assertEquals(drawMoonlets(new RNG(1), 0.5, 2.3, 2.4, CFG), []);
+});
+
+Deno.test("irregulars: bands, retrograde bias, Poisson scaling with Hill radius", () => {
+  const irr = CFG.moonGeneration.irregular;
+  let retro = 0;
+  let total = 0;
+  for (let seed = 0; seed < 200; seed++) {
+    const ms = drawIrregulars(new RNG(seed), 0.345, 1, CFG);
+    total += ms.length;
+    for (const m of ms) {
+      assertEquals(m.regime, "irregular");
+      assert(m.radius >= irr.radiusRe.min && m.radius <= irr.radiusRe.max);
+      assert(
+        m.eccentricity >= irr.eccentricity.min &&
+          m.eccentricity <= irr.eccentricity.max,
+      );
+      const band = m.retrograde
+        ? irr.retrogradeHillRange
+        : irr.progradeHillRange;
+      assert(
+        m.orbitHillFraction! >= band.min && m.orbitHillFraction! <= band.max,
+        `hill frac ${m.orbitHillFraction} retro=${m.retrograde}`,
+      );
+      if (m.retrograde) retro++;
+    }
+  }
+  // mean 10 × min(1, 0.345/0.3) = 10
+  assert(total / 200 > 8 && total / 200 < 12, `mean ${total / 200}`);
+  assert(retro / total > 0.6 && retro / total < 0.85, `retro ${retro / total}`);
+  // fTide 0 → none
+  assertEquals(drawIrregulars(new RNG(1), 0.345, 0, CFG), []);
 });
