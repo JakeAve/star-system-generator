@@ -97,9 +97,6 @@ export interface GiantEventDefinition {
   originAU?: { min: number; max: number };
   eccentricityRange?: EccentricitySpec;
   retrogradeProbability?: number;
-  /** Range for each giant's own moon count. */
-  moonsRange?: { min: number; max: number };
-  capturedMoons?: boolean;
   /** First N giants (in cluster order) are knownAtStart. */
   knownCount?: number;
   /** migrated only — what happens to base-sequence bodies inside the swept path. */
@@ -115,7 +112,6 @@ export interface GiantEventDefinition {
    */
   baseSequenceOverrides?: {
     waterBonus?: number;
-    moonsRange?: { min: number; max: number };
     knownCount?: number;
   };
 }
@@ -468,11 +464,6 @@ export interface GeneratorConfig {
   };
   /** Default eccentricity range per object type; overridden by slot.eccentricityRange */
   eccentricityDefaults: Record<ObjectType, EccentricitySpec>;
-  capturedMoonEccentricity: EccentricitySpec;
-  /** Per-parent-type capture probability; overridden by slot.captureProbability */
-  captureProbabilityDefaults: Record<ObjectType, number>;
-  /** Probability a captured moon orbits retrograde */
-  capturedMoonRetrograde: number;
   /** Default retrograde probability per object type; overridden by slot.retrogradeProbability */
   retrogradeDefaults: Record<ObjectType, number>;
   resourceWeights: Record<ObjectType, ResourceWeights>;
@@ -491,10 +482,6 @@ export interface GeneratorConfig {
   starMass: Record<SpectralType, [number, number]>;
   starRadius: Record<SpectralType, [number, number]>;
   starWeights: Array<{ value: SpectralType; weight: number }>;
-  /** Distance band (fraction of parent Hill radius) for regular moons */
-  regularMoonHillRange: { min: number; max: number };
-  /** Distance band (fraction of parent Hill radius) for captured moons */
-  capturedMoonHillRange: { min: number; max: number };
   /** Physics-driven moon & ring generation (v0.20). */
   moonGeneration: MoonGenerationConfig;
   tidalLockThresholdDays: { planet: number; moon: number };

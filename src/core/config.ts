@@ -211,27 +211,6 @@ export const ECCENTRICITY_DEFAULTS: Record<
   [ObjectType.SubNeptune]: { sigma: 0.04, max: 0.15 },
 };
 
-export const CAPTURED_MOON_ECCENTRICITY = { min: 0.1, max: 0.5 };
-
-// ── Captured-moon broadening ─────────────────────────────────────────────────
-
-/** Per-parent-type probability that a given moon is captured (irregular). */
-export const CAPTURE_PROBABILITY_DEFAULTS: Record<ObjectType, number> = {
-  [ObjectType.GasGiant]: 0.35,
-  [ObjectType.IceGiant]: 0.35,
-  [ObjectType.RockyPlanet]: 0.05,
-  [ObjectType.DwarfPlanet]: 0.05, // no builder makes dwarf moons today; unused for now
-  [ObjectType.Star]: 0,
-  [ObjectType.Moon]: 0,
-  [ObjectType.Asteroid]: 0,
-  [ObjectType.Comet]: 0,
-  [ObjectType.SuperEarth]: 0.05,
-  [ObjectType.SubNeptune]: 0.05,
-};
-
-/** Probability a captured moon orbits retrograde. */
-export const CAPTURED_MOON_RETROGRADE = 0.75;
-
 // ── Retrograde defaults ──────────────────────────────────────────────────────
 
 export const RETROGRADE_DEFAULTS: Record<ObjectType, number> = {
@@ -333,10 +312,8 @@ const GIANT_EVENTS: GeneratorConfig["giantEvents"] = {
     category: "stayedPut",
     giantCount: { min: 1, max: 4 },
     targetAU: { min: 3.5, max: 15.0 },
-    moonsRange: { min: 2, max: 8 },
     knownCount: 2,
     giantTypeMix: { gasGiant: 5, iceGiant: 2 },
-    baseSequenceOverrides: { moonsRange: { min: 0, max: 2 } },
   },
   warmJupiter: {
     weight: { M: 0, K: 2, G: 3, F: 4, A: 4, B: 4, O: 4 },
@@ -345,10 +322,8 @@ const GIANT_EVENTS: GeneratorConfig["giantEvents"] = {
     targetAU: { min: 0.15, max: 1.0 },
     eccentricityRange: { sigma: 0.25, max: 0.5 },
     retrogradeProbability: 0.10,
-    moonsRange: { min: 1, max: 5 },
     knownCount: 1,
     giantTypeMix: { gasGiant: 1, iceGiant: 0 },
-    baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
   },
   hotJupiter: {
     weight: { M: 0, K: 1, G: 2, F: 3, A: 3, B: 3, O: 3 },
@@ -357,13 +332,10 @@ const GIANT_EVENTS: GeneratorConfig["giantEvents"] = {
     targetAU: { min: 0.02, max: 0.09 },
     originAU: { min: 1.5, max: 4.5 },
     eccentricityRange: { sigma: 0.02, max: 0.05 },
-    capturedMoons: true,
     retrogradeProbability: 0.15,
-    moonsRange: { min: 0, max: 1 },
     knownCount: 1,
     sweepEffect: "delete",
     giantTypeMix: { gasGiant: 1, iceGiant: 0 },
-    baseSequenceOverrides: { moonsRange: { min: 0, max: 1 } },
   },
   grandTack: {
     weight: { M: 0, K: 3, G: 4, F: 2, A: 2, B: 2, O: 2 },
@@ -371,11 +343,10 @@ const GIANT_EVENTS: GeneratorConfig["giantEvents"] = {
     giantCount: { min: 2, max: 3 },
     targetAU: { min: 3.0, max: 5.5 },
     originAU: { min: 1.3, max: 2.2 },
-    moonsRange: { min: 2, max: 7 },
     knownCount: 2,
     sweepEffect: "convertToBelt",
     giantTypeMix: { gasGiant: 4, iceGiant: 1 },
-    baseSequenceOverrides: { moonsRange: { min: 0, max: 2 }, waterBonus: 0.25 },
+    baseSequenceOverrides: { waterBonus: 0.25 },
   },
 };
 
@@ -506,9 +477,6 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   radiusRanges: RADIUS_RANGES,
   densityRanges: DENSITY_RANGES,
   eccentricityDefaults: ECCENTRICITY_DEFAULTS,
-  capturedMoonEccentricity: CAPTURED_MOON_ECCENTRICITY,
-  captureProbabilityDefaults: CAPTURE_PROBABILITY_DEFAULTS,
-  capturedMoonRetrograde: CAPTURED_MOON_RETROGRADE,
   retrogradeDefaults: RETROGRADE_DEFAULTS,
   resourceWeights: RESOURCE_WEIGHTS,
   frostLineMultipliers: FROST_LINE_MULTIPLIERS,
@@ -517,8 +485,6 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   starMass: STAR_MASS,
   starRadius: STAR_RADIUS,
   starWeights: STAR_WEIGHTS,
-  regularMoonHillRange: { min: 0.05, max: 0.25 },
-  capturedMoonHillRange: { min: 0.30, max: 0.60 },
   moonGeneration: MOON_GENERATION,
   tidalLockThresholdDays: { planet: 10, moon: 80 },
   dynamicalSpacing: DYNAMICAL_SPACING,
