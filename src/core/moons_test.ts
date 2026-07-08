@@ -3,14 +3,18 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { DEFAULT_CONFIG } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
 import {
+  drawGiantRegularSystem,
   hillRadiusAU,
   passesHardGate,
+  R_EARTH_IN_AU,
   rocheLimitPlanetRadii,
   samplePoisson,
   samplePowerLawRadius,
   tidalCapacity,
 } from "./moons.ts";
 import { RNG } from "./rng.ts";
+
+const CFG = resolveConfig({});
 
 Deno.test("moonGeneration config: present in DEFAULT_CONFIG with spec'd anchors", () => {
   const mg = DEFAULT_CONFIG.moonGeneration;
@@ -78,4 +82,70 @@ Deno.test("samplePowerLawRadius: stays in band, skews small", () => {
   }
   // N(>D) ∝ D⁻¹ → half the population lies below 2×Dmin
   assert(small > 800 && small < 1200, `small fraction ${small}/2000`);
+});
+
+Deno.test("giant regular system: total mass within the drawn budget's plausible band", () => {
+  // Jupiter-analog, fTide 1. Budget is lognormal median 1.5e-4·318 ≈ 0.048 M⊕,
+  // σ 0.5 dex → ±3σ band [budget/10^1.5, budget·10^1.5].
+  const rng = new RNG(11);
+  const { majors } = drawGiantRegularSystem(rng, 318, 11, 0.345, 2.3, 1, CFG);
+  assert(majors.length >= 1, "expected at least one major");
+  const total = majors.reduce((s, m) => s + m.mass, 0);
+  assert(
+    total > 318 * 1.5e-4 / 31.6 && total < 318 * 1.5e-4 * 31.6,
+    `total ${total}`,
+  );
+});
+
+Deno.test("giant regular system: ordered, spaced, capped, low-ecc, prograde", () => {
+  const g = CFG.moonGeneration.giantRegular;
+  for (let seed = 0; seed < 50; seed++) {
+    const rng = new RNG(seed);
+    const hillAU = 0.345;
+    const { majors } = drawGiantRegularSystem(
+      rng,
+      318,
+      11,
+      hillAU,
+      2.3,
+      1,
+      CFG,
+    );
+    const maxRp = Math.min(
+      g.maxPlanetRadii,
+      g.maxHillFraction * hillAU / (11 * R_EARTH_IN_AU),
+    );
+    for (let i = 0; i < majors.length; i++) {
+      const m = majors[i];
+      assertEquals(m.regime, "regular");
+      assertEquals(m.retrograde, false);
+      assert(m.eccentricity <= g.eccentricity.max);
+      assert(m.radius >= g.crumbFloorRadiusRe, `crumb ${m.radius}`);
+      assert(m.orbitPlanetRadii! > 2.3, "inside ring zone");
+      assert(
+        m.orbitPlanetRadii! <= maxRp + 1e-9,
+        `beyond cap ${m.orbitPlanetRadii}`,
+      );
+      if (i > 0) {
+        const prev = majors[i - 1];
+        // mutual-Hill floor (masses in M⊕ against the parent's M⊕)
+        const c = Math.cbrt((prev.mass + m.mass) / (3 * 318));
+        const mutualHillRp = c *
+          (prev.orbitPlanetRadii! + m.orbitPlanetRadii!) / 2;
+        const sep = m.orbitPlanetRadii! - prev.orbitPlanetRadii!;
+        assert(
+          sep >= g.mutualHillFloor * mutualHillRp - 1.5e-3,
+          `pair ${i} sep ${sep} < floor`,
+        );
+      }
+    }
+  }
+});
+
+Deno.test("giant regular system: fTide scales the budget down", () => {
+  const a = drawGiantRegularSystem(new RNG(5), 318, 11, 0.345, 2.3, 1, CFG);
+  const b = drawGiantRegularSystem(new RNG(5), 318, 11, 0.345, 2.3, 0.05, CFG);
+  const totalA = a.majors.reduce((s, m) => s + m.mass, 0);
+  const totalB = b.majors.reduce((s, m) => s + m.mass, 0);
+  assert(totalB < totalA, `stunted ${totalB} !< ${totalA}`);
 });
