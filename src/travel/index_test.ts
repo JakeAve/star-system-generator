@@ -157,10 +157,11 @@ Deno.test("getRoutes: determinism — identical inputs give identical output", (
   assertEquals(JSON.stringify(r1), JSON.stringify(r2));
 });
 
-// Seed 44 has a gas giant (obj_7) with several moons — used for same-parent routing.
+// Seed 18 produces a system with a planet that has >= 2 moons (used for same-parent
+// routing) plus at least one other object distinct from that planet (used as the
+// "second body" in the moon->planet and planet->moon routing tests below).
 // (Was seed 42 pre-giant-events cutover; the new giant-event roll changed what that
-// seed produces, so this fixture was re-picked to preserve the same shape: a giant
-// with >= 2 moons plus a second body that also carries a moon.)
+// seed produces, so this fixture was re-picked to preserve the same shape.)
 const sys42 = generateSolarSystem({ seed: 18 });
 const giant42 = sys42.objects.find((o) => o.moons.length >= 2);
 

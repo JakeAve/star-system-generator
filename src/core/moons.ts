@@ -254,6 +254,12 @@ export function drawRings(
   const band = bright
     ? ringCfg.brightOuterRocheFraction
     : ringCfg.faintOuterRocheFraction;
+  // Assumes parentDensity stays meaningfully above ~0.05: below roughly
+  // 0.037-0.054 (depending on the drawn `inner`), rocheRp shrinks enough
+  // that this clamp can invert to outer < inner. Unreachable today because
+  // callers only pass gas-giant (density floor 0.13) / ice-giant (floor
+  // 0.23) densities, both with real margin — but a future lowering of those
+  // floors could silently reintroduce the inversion.
   const outer = Math.min(
     rocheRp,
     Math.max(inner + 0.2, rocheRp * rng.float(band.min, band.max)),
@@ -535,6 +541,11 @@ export function assignMoonSystem(
   if (t === ObjectType.GasGiant || t === ObjectType.IceGiant) {
     const rings = drawRings(rng, body.density, cfg);
     if (fTide === 0) return { moonSpecs: [], ...(rings ? { rings } : {}) };
+    // Fallback when no rings were rolled: recompute the ring-zone Roche limit
+    // (porous ring-particle density) as a stand-in outer edge for moonlet
+    // placement. Deliberately NOT the hard gate's reference-moon-density
+    // Roche limit (see passesHardGate) — same function, different density
+    // constant, different physical meaning; don't conflate the two.
     const ringOuterRp = rings?.outerRadiusPlanetRadii ??
       rocheLimitPlanetRadii(body.density, mg.ringParticleDensity);
     const { majors, budgetPercentile } = drawGiantRegularSystem(
@@ -565,6 +576,11 @@ export function assignMoonSystem(
 
   if (t === ObjectType.DwarfPlanet) {
     if (body.orbitAU < frostLineAU) return { moonSpecs: [] };
+    // Deliberately not scaled by fTide (unlike the giant/terrestrial regimes
+    // above/below): dwarfs are already gated beyond the frost line, where
+    // fTide is normally 1 for Sun-like stars, so the omission is a no-op in
+    // the common case. It only diverges for low-mass M dwarfs whose frost
+    // line sits close enough in that fTide < 1 there too.
     return { moonSpecs: drawDwarfMoons(rng, body, hAU, cfg) };
   }
 
