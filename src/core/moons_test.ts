@@ -3,10 +3,13 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { DEFAULT_CONFIG } from "./config.ts";
 import { resolveConfig } from "./config-merge.ts";
 import {
+  assignMoonSystem,
+  drawDwarfMoons,
   drawGiantRegularSystem,
   drawIrregulars,
   drawMoonlets,
   drawRings,
+  drawTerrestrialMoons,
   hillRadiusAU,
   passesHardGate,
   R_EARTH_IN_AU,
@@ -16,6 +19,7 @@ import {
   tidalCapacity,
 } from "./moons.ts";
 import { RNG } from "./rng.ts";
+import { ObjectType } from "./types.ts";
 
 const CFG = resolveConfig({});
 
@@ -292,4 +296,183 @@ Deno.test("irregulars: bands, retrograde bias, Poisson scaling with Hill radius"
   assert(retro / total > 0.6 && retro / total < 0.85, `retro ${retro / total}`);
   // fTide 0 → none
   assertEquals(drawIrregulars(new RNG(1), 0.345, 0, CFG), []);
+});
+
+Deno.test("terrestrial: impact moon obeys mass ratio, placement, and only fires below 1.6 R⊕", () => {
+  const always = resolveConfig({
+    moonGeneration: { terrestrial: { impactProbability: 1 } },
+  });
+  const t = always.moonGeneration.terrestrial;
+  // Earth-analog: radius 1, mass 1, Hill 0.01 AU
+  for (let seed = 0; seed < 30; seed++) {
+    const ms = drawTerrestrialMoons(
+      new RNG(seed),
+      { radius: 1, mass: 1 },
+      0.01,
+      1,
+      always,
+    );
+    assertEquals(ms.length, 1);
+    const m = ms[0];
+    assertEquals(m.regime, "impact");
+    assertEquals(m.retrograde, false);
+    const ratio = m.mass / 1;
+    assert(
+      ratio >= t.impactMassRatio.min * 0.99 &&
+        ratio <= t.impactMassRatio.max * 1.01,
+      `ratio ${ratio}`,
+    );
+    assert(
+      m.orbitPlanetRadii! >= t.impactPlanetRadii.min &&
+        m.orbitPlanetRadii! <= t.impactPlanetRadii.max,
+    );
+    // 0.4 r_H cap: 0.4·0.01/(1·R_EARTH_IN_AU) ≈ 94 R_p — not binding here
+    assert(m.eccentricity <= t.impactEccentricityMax);
+  }
+  // super-Earth at the cut: never an impact moon (Nakajima rule)
+  const big = drawTerrestrialMoons(
+    new RNG(1),
+    { radius: 1.6, mass: 4 },
+    0.01,
+    1,
+    always,
+  );
+  assert(big.every((m) => m.regime !== "impact"));
+});
+
+Deno.test("terrestrial: moonlet fallback band", () => {
+  const cfgM = resolveConfig({
+    moonGeneration: {
+      terrestrial: { impactProbability: 0, moonletProbability: 1 },
+    },
+  });
+  const t = cfgM.moonGeneration.terrestrial;
+  const ms = drawTerrestrialMoons(
+    new RNG(9),
+    { radius: 1, mass: 1 },
+    0.01,
+    1,
+    cfgM,
+  );
+  assert(ms.length >= 1 && ms.length <= 2);
+  for (const m of ms) {
+    assertEquals(m.regime, "moonlet");
+    assert(
+      m.radius >= t.moonletRadiusRe.min && m.radius <= t.moonletRadiusRe.max,
+    );
+    assert(
+      m.orbitPlanetRadii! >= t.moonletPlanetRadii.min &&
+        m.orbitPlanetRadii! <= t.moonletPlanetRadii.max,
+    );
+  }
+});
+
+Deno.test("dwarf: binary companion within mass-ratio and orbit bands, circumbinary moonlets outside it", () => {
+  const cfgB = resolveConfig({
+    moonGeneration: { dwarfBinary: { probability: 1 } },
+  });
+  const d = cfgB.moonGeneration.dwarfBinary;
+  // Pluto-analog: radius 0.18, mass 0.0022, far-out Hill radius huge
+  for (let seed = 0; seed < 30; seed++) {
+    const ms = drawDwarfMoons(
+      new RNG(seed),
+      { radius: 0.18, mass: 0.0022 },
+      0.05,
+      cfgB,
+    );
+    const binary = ms.find((m) => m.regime === "binary")!;
+    assert(binary, "expected a binary companion");
+    const ratio = binary.mass / 0.0022;
+    assert(
+      ratio >= d.massRatio.min * 0.99 && ratio <= d.massRatio.max * 1.01,
+      `ratio ${ratio}`,
+    );
+    assert(
+      binary.orbitPlanetRadii! >= d.planetRadii.min &&
+        binary.orbitPlanetRadii! <= d.planetRadii.max,
+    );
+    for (const m of ms.filter((x) => x.regime === "moonlet")) {
+      assert(m.orbitPlanetRadii! > binary.orbitPlanetRadii!, "circumbinary");
+    }
+  }
+});
+
+Deno.test("assignMoonSystem: hard gate zeroes everything; asteroids/comets always empty", () => {
+  const cfg = resolveConfig({});
+  // hot Jupiter at 0.04 AU fails the hard gate → no moons, no rings
+  const hot = assignMoonSystem(
+    new RNG(1),
+    {
+      resolvedType: ObjectType.GasGiant,
+      orbitAU: 0.04,
+      radius: 11,
+      density: 0.2,
+      mass: 266,
+    },
+    1.0,
+    2.7,
+    cfg,
+  );
+  assertEquals(hot.moonSpecs, []);
+  assertEquals(hot.rings, undefined);
+  // asteroid: nothing, even far out
+  const ast = assignMoonSystem(
+    new RNG(1),
+    {
+      resolvedType: ObjectType.Asteroid,
+      orbitAU: 3,
+      radius: 0.01,
+      density: 0.5,
+      mass: 5e-7,
+    },
+    1.0,
+    2.7,
+    cfg,
+  );
+  assertEquals(ast.moonSpecs, []);
+});
+
+Deno.test("assignMoonSystem: cold gas giant gets rings + regulars + moonlets + irregulars", () => {
+  const cfg = resolveConfig({ moonGeneration: { rings: { probability: 1 } } });
+  const out = assignMoonSystem(
+    new RNG(7),
+    {
+      resolvedType: ObjectType.GasGiant,
+      orbitAU: 5.2,
+      radius: 11,
+      density: 0.24,
+      mass: 319,
+    },
+    1.0,
+    2.7,
+    cfg,
+  );
+  assert(out.rings !== undefined);
+  const regimes = new Set(out.moonSpecs.map((m) => m.regime));
+  assert(regimes.has("regular"), "regulars expected");
+  assert(out.moonSpecs.length >= 5, `total ${out.moonSpecs.length}`);
+  // moonlets sit outside the ring outer edge
+  for (const m of out.moonSpecs.filter((x) => x.regime === "moonlet")) {
+    assert(m.orbitPlanetRadii! > out.rings!.outerRadiusPlanetRadii);
+  }
+});
+
+Deno.test("assignMoonSystem: dwarf inside frost line gets nothing", () => {
+  const cfg = resolveConfig({
+    moonGeneration: { dwarfBinary: { probability: 1 } },
+  });
+  const out = assignMoonSystem(
+    new RNG(1),
+    {
+      resolvedType: ObjectType.DwarfPlanet,
+      orbitAU: 1.0,
+      radius: 0.18,
+      density: 0.4,
+      mass: 0.0022,
+    },
+    1.0,
+    2.7, // frost line beyond the orbit
+    cfg,
+  );
+  assertEquals(out.moonSpecs, []);
 });

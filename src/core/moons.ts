@@ -7,6 +7,7 @@ import type {
   MoonSpec,
   RingSpec,
 } from "./types.ts";
+import { ObjectType } from "./types.ts";
 import type { RNG } from "./rng.ts";
 import { standardNormal } from "./spacing.ts";
 import {
@@ -340,4 +341,233 @@ export function drawIrregulars(
     });
   }
   return specs;
+}
+
+/**
+ * Terrestrial regimes. Below the Nakajima cut (1.6 R⊕): impact-moon roll
+ * (one fractionally large moon, 0.5–5% of parent mass, log-uniform), else a
+ * captured-moonlet roll. At/above the cut: tiny-capture roll only.
+ * Probabilities scale with f_tide.
+ */
+export function drawTerrestrialMoons(
+  rng: RNG,
+  parent: { radius: number; mass: number },
+  hillAU: number,
+  fTide: number,
+  cfg: GeneratorConfig,
+): MoonSpec[] {
+  const t = cfg.moonGeneration.terrestrial;
+  const dr = cfg.densityRanges.moon;
+  const isSmall = parent.radius < t.impactMaxParentRadiusRe;
+  if (isSmall && rng.next() < t.impactProbability * fTide) {
+    // Cap placement at 0.4 r_H (inside Domingos' 0.49 prograde bound).
+    const maxRp = 0.4 * hillAU / (parent.radius * R_EARTH_IN_AU);
+    if (maxRp < t.impactPlanetRadii.min) return [];
+    const ratio = Math.pow(
+      10,
+      rng.float(
+        Math.log10(t.impactMassRatio.min),
+        Math.log10(t.impactMassRatio.max),
+      ),
+    );
+    const mass = parent.mass * ratio;
+    const density = rng.float(t.impactDensity.min, t.impactDensity.max);
+    const aRp = Math.min(
+      rng.float(t.impactPlanetRadii.min, t.impactPlanetRadii.max),
+      maxRp,
+    );
+    return [{
+      regime: "impact",
+      radius: rsig(Math.cbrt(mass / density)),
+      density: r3(density),
+      mass: rsig(mass),
+      orbitPlanetRadii: r3(aRp),
+      eccentricity: r3(rng.float(0, t.impactEccentricityMax)),
+      retrograde: false,
+    }];
+  }
+  const p = isSmall ? t.moonletProbability : t.largeParentMoonletProbability;
+  if (rng.next() < p * fTide) {
+    const n = rng.int(t.moonletCount.min, t.moonletCount.max);
+    const fracs = Array.from({ length: n }, () => rng.next()).sort((a, b) =>
+      a - b
+    );
+    return fracs.map((f) => {
+      const radius = rsig(
+        rng.float(t.moonletRadiusRe.min, t.moonletRadiusRe.max),
+      );
+      const density = rng.float(dr.min, dr.max);
+      return {
+        regime: "moonlet" as const,
+        radius,
+        density: r3(density),
+        mass: massFromRadiusDensity(radius, density),
+        orbitPlanetRadii: r3(
+          t.moonletPlanetRadii.min +
+            f * (t.moonletPlanetRadii.max - t.moonletPlanetRadii.min),
+        ),
+        eccentricity: r3(rng.float(0, t.moonletEccentricityMax)),
+        retrograde: false,
+      };
+    });
+  }
+  return [];
+}
+
+/**
+ * Outer dwarf planets: Pluto–Charon binary roll (companion 5–12% of parent
+ * mass at 15–20 R_p) plus circumbinary moonlets beyond it; else a plain
+ * moonlet roll. Caller gates on frost line + hard gate.
+ */
+export function drawDwarfMoons(
+  rng: RNG,
+  parent: { radius: number; mass: number },
+  hillAU: number,
+  cfg: GeneratorConfig,
+): MoonSpec[] {
+  const d = cfg.moonGeneration.dwarfBinary;
+  const t = cfg.moonGeneration.terrestrial;
+  const dr = cfg.densityRanges.moon;
+  const maxRp = 0.49 * hillAU / (parent.radius * R_EARTH_IN_AU);
+  if (rng.next() < d.probability) {
+    const ratio = rng.float(d.massRatio.min, d.massRatio.max);
+    const mass = parent.mass * ratio;
+    const density = rng.float(dr.min, dr.max);
+    const aRp = Math.min(
+      rng.float(d.planetRadii.min, d.planetRadii.max),
+      maxRp,
+    );
+    const binary: MoonSpec = {
+      regime: "binary",
+      radius: rsig(Math.cbrt(mass / density)),
+      density: r3(density),
+      mass: rsig(mass),
+      orbitPlanetRadii: r3(aRp),
+      eccentricity: r3(rng.float(0, d.eccentricityMax)),
+      retrograde: false,
+    };
+    const n = rng.int(
+      d.circumbinaryMoonletCount.min,
+      d.circumbinaryMoonletCount.max,
+    );
+    const moonlets: MoonSpec[] = [];
+    let mult = 1;
+    for (let i = 0; i < n; i++) {
+      mult *= rng.float(
+        d.circumbinaryOrbitMultiple.min,
+        d.circumbinaryOrbitMultiple.max,
+      );
+      const mRp = aRp * mult;
+      if (mRp > maxRp) break;
+      const radius = rsig(
+        rng.float(t.moonletRadiusRe.min, t.moonletRadiusRe.max),
+      );
+      const mDensity = rng.float(dr.min, dr.max);
+      moonlets.push({
+        regime: "moonlet",
+        radius,
+        density: r3(mDensity),
+        mass: massFromRadiusDensity(radius, mDensity),
+        orbitPlanetRadii: r3(mRp),
+        eccentricity: r3(rng.float(0, t.moonletEccentricityMax)),
+        retrograde: false,
+      });
+    }
+    return [binary, ...moonlets];
+  }
+  if (rng.next() < d.moonletProbabilityNoBinary) {
+    const n = rng.int(t.moonletCount.min, t.moonletCount.max);
+    const fracs = Array.from({ length: n }, () => rng.next()).sort((a, b) =>
+      a - b
+    );
+    return fracs.map((f) => {
+      const radius = rsig(
+        rng.float(t.moonletRadiusRe.min, t.moonletRadiusRe.max),
+      );
+      const density = rng.float(dr.min, dr.max);
+      return {
+        regime: "moonlet" as const,
+        radius,
+        density: r3(density),
+        mass: massFromRadiusDensity(radius, density),
+        orbitPlanetRadii: r3(
+          t.moonletPlanetRadii.min +
+            f * (t.moonletPlanetRadii.max - t.moonletPlanetRadii.min),
+        ),
+        eccentricity: r3(rng.float(0, t.moonletEccentricityMax)),
+        retrograde: false,
+      };
+    });
+  }
+  return [];
+}
+
+/**
+ * Stage A entry point: derives the full moon/ring system for one assembled
+ * body from its physics + the star. Dispatches by resolved structural type;
+ * giants get rings → regulars → moonlets → irregulars (in that RNG order,
+ * fixed for determinism). Returns empty for star/asteroid/comet/moon types.
+ */
+export function assignMoonSystem(
+  rng: RNG,
+  body: {
+    resolvedType: ObjectType;
+    orbitAU: number;
+    radius: number;
+    density: number;
+    mass: number;
+  },
+  starMassSolar: number,
+  frostLineAU: number,
+  cfg: GeneratorConfig,
+): { moonSpecs: MoonSpec[]; rings?: RingSpec } {
+  const mg = cfg.moonGeneration;
+  const t = body.resolvedType;
+  const moonHost = t === ObjectType.GasGiant || t === ObjectType.IceGiant ||
+    t === ObjectType.RockyPlanet || t === ObjectType.SuperEarth ||
+    t === ObjectType.SubNeptune || t === ObjectType.DwarfPlanet;
+  if (!moonHost) return { moonSpecs: [] };
+  if (!passesHardGate(body, starMassSolar, mg)) return { moonSpecs: [] };
+
+  const hAU = hillRadiusAU(body.orbitAU, body.mass, starMassSolar);
+  const fTide = tidalCapacity(body.orbitAU, starMassSolar, mg.tidalRamp);
+
+  if (t === ObjectType.GasGiant || t === ObjectType.IceGiant) {
+    const rings = drawRings(rng, body.density, cfg);
+    if (fTide === 0) return { moonSpecs: [], ...(rings ? { rings } : {}) };
+    const ringOuterRp = rings?.outerRadiusPlanetRadii ??
+      rocheLimitPlanetRadii(body.density, mg.ringParticleDensity);
+    const { majors, budgetPercentile } = drawGiantRegularSystem(
+      rng,
+      body.mass,
+      body.radius,
+      hAU,
+      ringOuterRp,
+      fTide,
+      cfg,
+    );
+    const innermostMajorRp = majors.length > 0
+      ? majors[0].orbitPlanetRadii!
+      : mg.giantRegular.innermostPlanetRadii.max;
+    const moonlets = drawMoonlets(
+      rng,
+      budgetPercentile,
+      ringOuterRp,
+      innermostMajorRp,
+      cfg,
+    );
+    const irregulars = drawIrregulars(rng, hAU, fTide, cfg);
+    return {
+      moonSpecs: [...moonlets, ...majors, ...irregulars],
+      ...(rings ? { rings } : {}),
+    };
+  }
+
+  if (t === ObjectType.DwarfPlanet) {
+    if (body.orbitAU < frostLineAU) return { moonSpecs: [] };
+    return { moonSpecs: drawDwarfMoons(rng, body, hAU, cfg) };
+  }
+
+  // rockyPlanet / superEarth / subNeptune
+  return { moonSpecs: drawTerrestrialMoons(rng, body, hAU, fTide, cfg) };
 }
