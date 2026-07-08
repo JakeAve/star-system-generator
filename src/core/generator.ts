@@ -34,6 +34,8 @@ import { pickGiantEvent } from "./giantEvents.ts";
 import { reserveGiantOrbits } from "./giantReservation.ts";
 import { applyMigrationSweep } from "./giantSweep.ts";
 import { placeBeltsInGaps } from "./beltGaps.ts";
+import { assignMoonSystem, R_EARTH_IN_AU } from "./moons.ts";
+import type { MoonSpec, RingSpec } from "./types.ts";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -215,28 +217,19 @@ export function makeMoon(
   parentId: string,
   parentOrbitAU: number,
   parentMass: number,
+  parentRadius: number,
   starMass: number,
   config: GeneratorConfig,
   frostLineAU: number,
-  captureProbability: number,
+  spec: MoonSpec,
   starLuminosity: number,
 ): CelestialObject {
-  const captured = rng.next() < captureProbability;
-  const rr = config.radiusRanges.moon;
-  const dr = config.densityRanges.moon;
-  const radius = rsig(rng.float(rr.min, rr.max));
-  const mass = massFromRadiusDensity(radius, rng.float(dr.min, dr.max));
-  const eccRange = captured
-    ? config.capturedMoonEccentricity
-    : config.eccentricityDefaults[ObjectType.Moon];
-  // Hill sphere radius in AU; moons are stable within ~0.5 r_H
+  // Hill sphere radius in AU — converts hill-fraction orbits (irregulars).
   const hillSphereAU = parentOrbitAU *
     Math.cbrt((parentMass * M_EARTH_IN_SOLAR) / (3 * starMass));
-  const hillRange = captured
-    ? config.capturedMoonHillRange
-    : config.regularMoonHillRange;
-  const moonOrbitAU = hillSphereAU *
-    rng.float(hillRange.min, hillRange.max);
+  const moonOrbitAU = spec.orbitPlanetRadii !== undefined
+    ? spec.orbitPlanetRadii * parentRadius * R_EARTH_IN_AU
+    : spec.orbitHillFraction! * hillSphereAU;
   // Kepler's third law for moon orbiting parent planet
   const orbitPeriod = Math.max(
     1,
@@ -258,12 +251,12 @@ export function makeMoon(
     type: ObjectType.Moon,
     orbitRadius: rsig(moonOrbitAU),
     orbitPeriod,
-    eccentricity: r3(drawEccentricity(rng, eccRange)),
-    radius,
-    mass,
+    eccentricity: spec.eccentricity,
+    radius: spec.radius,
+    mass: spec.mass,
     settlementCap: settlementCap(
       ObjectType.Moon,
-      radius,
+      spec.radius,
       config,
       parentOrbitAU,
       frostLineAU,
@@ -278,13 +271,14 @@ export function makeMoon(
     moons: [],
     parentId,
     knownAtStart: false,
+    moonRegime: spec.regime,
     // Only emit the key when true; an explicit `undefined` value would be
     // dropped by JSON.stringify, breaking round-trip equality (the in-memory
     // object would carry the key while the parsed copy would not).
-    ...(captured ? { capturedMoon: true } : {}),
+    ...(spec.regime === "irregular" ? { capturedMoon: true } : {}),
     orbitalPhase: r2(rng.float(0, 1)),
     periapsisAngle: r3(rng.float(0, Math.PI * 2)),
-    retrograde: captured ? rng.next() < config.capturedMoonRetrograde : false,
+    retrograde: spec.retrograde,
     rotationPeriodDays,
     tidallyLocked,
     ...climateAt(parentOrbitAU, starLuminosity, config),
@@ -313,8 +307,10 @@ export interface BodySpec {
   mass: number;
   eccentricity: number;
   retrograde: boolean;
-  moonCount: number;
-  captureProbability: number;
+  /** Filled by assignMoonSystem after final orbits are known; [] until then. */
+  moonSpecs: MoonSpec[];
+  /** Ring system (giants only), also assigned post-orbit. */
+  rings?: RingSpec;
   knownAtStart: boolean;
   waterBonus: number;
   /** Per-population naming index, assigned in Stage A in creation order. */
@@ -533,9 +529,7 @@ export function assembleBaseSequence(
       mass: comp.mass,
       eccentricity: ecc,
       retrograde,
-      moonCount: 0,
-      captureProbability:
-        cfg.captureProbabilityDefaults[ObjectType.RockyPlanet],
+      moonSpecs: [],
       knownAtStart: false,
       waterBonus: 0,
       index: i,
@@ -551,15 +545,12 @@ export function assembleBaseSequence(
  * base sequence: moon count, water bonus, and a knownCount countdown.
  */
 function applyBaseSequenceOverrides(
-  rng: RNG,
   baseSpecs: BodySpec[],
   overrides: {
     waterBonus?: number;
-    moonsRange?: { min: number; max: number };
     knownCount?: number;
   },
 ): BodySpec[] {
-  const moonsRange = overrides.moonsRange ?? { min: 0, max: 0 };
   const waterBonus = overrides.waterBonus ?? 0;
   let knownRemaining = overrides.knownCount ?? 0;
   return baseSpecs.map((spec) => {
@@ -567,7 +558,6 @@ function applyBaseSequenceOverrides(
     if (isKnown) knownRemaining--;
     return {
       ...spec,
-      moonCount: rng.int(moonsRange.min, moonsRange.max),
       waterBonus,
       knownAtStart: isKnown,
     };
@@ -625,7 +615,6 @@ export function assembleBodySpecs(
     }));
     const baseSpecs = assembleBaseSequence(rng, star, cfg, reserved);
     const overriddenBase = applyBaseSequenceOverrides(
-      rng,
       baseSpecs,
       event.baseSequenceOverrides ?? {},
     );
@@ -660,7 +649,6 @@ export function assembleBodySpecs(
     frostLineAU,
   );
   const overriddenSurvivors = applyBaseSequenceOverrides(
-    rng,
     sweep.specs,
     event.baseSequenceOverrides ?? {},
   );
@@ -693,8 +681,7 @@ export function makeTerrestrial(
   orbitAU: number,
   index: number,
   eccentricity: number,
-  moonCount: number,
-  captureProbability: number,
+  moonSpecs: MoonSpec[],
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
@@ -741,22 +728,21 @@ export function makeTerrestrial(
       frostLineAU,
       waterBonus,
     ),
-    moons: Array.from(
-      { length: moonCount },
-      (_, i) =>
-        makeMoon(
-          rng,
-          nextId,
-          i,
-          id,
-          orbitAU,
-          mass,
-          starMass,
-          config,
-          frostLineAU,
-          captureProbability,
-          luminosity,
-        ),
+    moons: moonSpecs.map((ms, i) =>
+      makeMoon(
+        rng,
+        nextId,
+        i,
+        id,
+        orbitAU,
+        mass,
+        radius,
+        starMass,
+        config,
+        frostLineAU,
+        ms,
+        luminosity,
+      )
     ),
     knownAtStart: false,
     orbitalPhase: r2(rng.float(0, 1)),
@@ -775,8 +761,7 @@ function makeGasGiant(
   orbitAU: number,
   index: number,
   eccentricity: number,
-  moonCount: number,
-  captureProbability: number,
+  moonSpecs: MoonSpec[],
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
@@ -786,6 +771,7 @@ function makeGasGiant(
   density: number,
   mass: number,
   type: ObjectType,
+  rings: RingSpec | undefined,
 ): CelestialObject {
   const id = nextId();
   const orbitPeriod = Math.max(
@@ -823,22 +809,21 @@ function makeGasGiant(
       orbitAU,
       frostLineAU,
     ),
-    moons: Array.from(
-      { length: moonCount },
-      (_, i) =>
-        makeMoon(
-          rng,
-          nextId,
-          i,
-          id,
-          orbitAU,
-          mass,
-          starMass,
-          config,
-          frostLineAU,
-          captureProbability,
-          starLuminosity,
-        ),
+    moons: moonSpecs.map((ms, i) =>
+      makeMoon(
+        rng,
+        nextId,
+        i,
+        id,
+        orbitAU,
+        mass,
+        radius,
+        starMass,
+        config,
+        frostLineAU,
+        ms,
+        starLuminosity,
+      )
     ),
     knownAtStart: false,
     orbitalPhase: r2(rng.float(0, 1)),
@@ -846,6 +831,7 @@ function makeGasGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
+    ...(rings ? { rings } : {}),
     ...climateAt(orbitAU, starLuminosity, config),
   };
 }
@@ -858,8 +844,7 @@ function makeIceGiant(
   orbitAU: number,
   index: number,
   eccentricity: number,
-  moonCount: number,
-  captureProbability: number,
+  moonSpecs: MoonSpec[],
   config: GeneratorConfig,
   frostLineAU: number,
   starMass: number,
@@ -869,6 +854,7 @@ function makeIceGiant(
   density: number,
   mass: number,
   type: ObjectType,
+  rings: RingSpec | undefined,
 ): CelestialObject {
   const id = nextId();
   const orbitPeriod = Math.max(
@@ -906,22 +892,21 @@ function makeIceGiant(
       orbitAU,
       frostLineAU,
     ),
-    moons: Array.from(
-      { length: moonCount },
-      (_, i) =>
-        makeMoon(
-          rng,
-          nextId,
-          i,
-          id,
-          orbitAU,
-          mass,
-          starMass,
-          config,
-          frostLineAU,
-          captureProbability,
-          starLuminosity,
-        ),
+    moons: moonSpecs.map((ms, i) =>
+      makeMoon(
+        rng,
+        nextId,
+        i,
+        id,
+        orbitAU,
+        mass,
+        radius,
+        starMass,
+        config,
+        frostLineAU,
+        ms,
+        starLuminosity,
+      )
     ),
     knownAtStart: false,
     orbitalPhase: r2(rng.float(0, 1)),
@@ -929,6 +914,7 @@ function makeIceGiant(
     retrograde: false,
     rotationPeriodDays,
     tidallyLocked,
+    ...(rings ? { rings } : {}),
     ...climateAt(orbitAU, starLuminosity, config),
   };
 }
@@ -948,13 +934,15 @@ function makeAsteroid(
   starLuminosity: number,
   radius: number,
   mass: number,
+  moonSpecs: MoonSpec[],
 ): CelestialObject {
   const rotRange = type === ObjectType.DwarfPlanet
     ? config.rotationPeriodDays.dwarfPlanet
     : config.rotationPeriodDays.asteroid;
+  const id = nextId();
 
   return {
-    id: nextId(),
+    id,
     name: generateName(rng, type, index),
     type,
     orbitRadius: rsig(orbitAU, 6),
@@ -967,7 +955,22 @@ function makeAsteroid(
     mass,
     settlementCap: settlementCap(type, radius, config, 0, frostLineAU),
     deposits: generateDeposits(rng, type, config, orbitAU, frostLineAU),
-    moons: [],
+    moons: moonSpecs.map((ms, i) =>
+      makeMoon(
+        rng,
+        nextId,
+        i,
+        id,
+        orbitAU,
+        mass,
+        radius,
+        starMass,
+        config,
+        frostLineAU,
+        ms,
+        starLuminosity,
+      )
+    ),
     knownAtStart: false,
     orbitalPhase: r2(rng.float(0, 1)),
     periapsisAngle: r3(rng.float(0, Math.PI * 2)),
@@ -1062,11 +1065,19 @@ export function generateSolarSystem(
     "gasGiant",
     "iceGiant",
   ]);
-  const specs = rawSpecs.filter(
+  const gated = rawSpecs.filter(
     (s) =>
       !MAJOR_POPULATIONS.has(s.population) ||
       s.orbitAU <= cfg.maxSystemOrbitAU,
   );
+
+  // Stage A, final step: moons & rings. Runs strictly AFTER orbit layout
+  // (routing/repair/650 AU filter) because the Hill sphere and tidal gate
+  // depend on each body's FINAL orbit. All RNG stays in Stage A.
+  const specs = gated.map((s) => {
+    const assigned = assignMoonSystem(rng, s, star.mass, frostLineAU, cfg);
+    return { ...s, moonSpecs: assigned.moonSpecs, rings: assigned.rings };
+  });
 
   // Stage B: build each body from its already-drawn spec. (unchanged)
   const objects: CelestialObject[] = specs.map((spec) => {
@@ -1078,8 +1089,7 @@ export function generateSolarSystem(
         spec.orbitAU,
         spec.index,
         spec.eccentricity,
-        spec.moonCount,
-        spec.captureProbability,
+        spec.moonSpecs,
         cfg,
         frostLineAU,
         star.mass,
@@ -1097,8 +1107,7 @@ export function generateSolarSystem(
         spec.orbitAU,
         spec.index,
         spec.eccentricity,
-        spec.moonCount,
-        spec.captureProbability,
+        spec.moonSpecs,
         cfg,
         frostLineAU,
         star.mass,
@@ -1107,6 +1116,7 @@ export function generateSolarSystem(
         spec.density,
         spec.mass,
         spec.resolvedType,
+        spec.rings,
       );
     } else if (spec.population === "iceGiant") {
       obj = makeIceGiant(
@@ -1115,8 +1125,7 @@ export function generateSolarSystem(
         spec.orbitAU,
         spec.index,
         spec.eccentricity,
-        spec.moonCount,
-        spec.captureProbability,
+        spec.moonSpecs,
         cfg,
         frostLineAU,
         star.mass,
@@ -1125,6 +1134,7 @@ export function generateSolarSystem(
         spec.density,
         spec.mass,
         spec.resolvedType,
+        spec.rings,
       );
     } else if (spec.population === "asteroid") {
       obj = makeAsteroid(
@@ -1140,6 +1150,7 @@ export function generateSolarSystem(
         star.luminosity,
         spec.radius,
         spec.mass,
+        spec.moonSpecs,
       );
     } else {
       obj = makeComet(

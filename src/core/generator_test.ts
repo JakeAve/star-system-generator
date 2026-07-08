@@ -11,6 +11,7 @@ import {
   rsig,
 } from "./generator.ts";
 import { pickGiantEvent } from "./giantEvents.ts";
+import { R_EARTH_IN_AU } from "./moons.ts";
 
 Deno.test("rsig: rounds to 4 significant figures at any magnitude", () => {
   assertEquals(rsig(94.041), 94.04);
@@ -111,8 +112,7 @@ Deno.test("drawBodyPhysics: terrestrial matches the values makeTerrestrial curre
     1.0,
     0,
     0.02,
-    0,
-    0,
+    [],
     DEFAULT_CONFIG,
     2.7,
     1,
@@ -875,49 +875,20 @@ Deno.test("generation: retrograde=1.0 marks every eligible body retrograde", () 
   );
 });
 
-Deno.test("generation: retrograde=0 leaves everything prograde; moons/star always prograde", () => {
-  const sys = generateSolarSystem({
-    seed: 42,
-    retrogradeDefaults: {
-      [ObjectType.Star]: 0,
-      [ObjectType.RockyPlanet]: 0,
-      [ObjectType.GasGiant]: 0,
-      [ObjectType.IceGiant]: 0,
-      [ObjectType.Moon]: 0,
-      [ObjectType.Asteroid]: 0,
-      [ObjectType.DwarfPlanet]: 0,
-      [ObjectType.Comet]: 0,
-    },
-    capturedMoonRetrograde: 0,
-  });
-  assertEquals(sys.star.retrograde, false);
-  for (const o of sys.objects) {
-    assertEquals(o.retrograde, false);
-    for (const m of o.moons) assertEquals(m.retrograde, false);
+Deno.test("generation: only irregular moons may be retrograde", () => {
+  for (let seed = 0; seed < 30; seed++) {
+    const sys = generateSolarSystem({ seed });
+    for (const o of sys.objects) {
+      for (const m of o.moons) {
+        if (m.moonRegime !== "irregular") {
+          assertEquals(m.retrograde, false, `${m.moonRegime} moon retrograde`);
+        }
+      }
+    }
   }
 });
 
-Deno.test("generation: moons stay prograde even at high body retrograde rate", () => {
-  const sys = generateSolarSystem({
-    seed: 7,
-    retrogradeDefaults: {
-      [ObjectType.Star]: 0,
-      [ObjectType.RockyPlanet]: 1,
-      [ObjectType.GasGiant]: 1,
-      [ObjectType.IceGiant]: 1,
-      [ObjectType.Moon]: 0,
-      [ObjectType.Asteroid]: 1,
-      [ObjectType.DwarfPlanet]: 1,
-      [ObjectType.Comet]: 1,
-    },
-    capturedMoonRetrograde: 0,
-  });
-  for (const o of sys.objects) {
-    for (const m of o.moons) assertEquals(m.retrograde, false);
-  }
-});
-
-// ── makeMoon: captured-moon broadening (Phase 2) ─────────────────────────────
+// ── makeMoon: spec-driven conversion (v0.20) ─────────────────────────────────
 
 function idGen() {
   let n = 0;
@@ -930,93 +901,56 @@ function hillAU(parentOrbitAU: number, parentMass: number, starMass: number) {
     Math.cbrt((parentMass * M_EARTH_IN_SOLAR) / (3 * starMass));
 }
 
-Deno.test("makeMoon: captureProbability=1 yields a captured moon with wide ecc and far distance", () => {
-  const rng = new RNG(42);
+Deno.test("makeMoon: planet-radii orbit converts to AU with Kepler period around parent", () => {
+  const spec = {
+    regime: "regular" as const,
+    radius: 0.25,
+    density: 0.5,
+    mass: 0.0078,
+    orbitPlanetRadii: 15,
+    eccentricity: 0.005,
+    retrograde: false,
+  };
   const m = makeMoon(
-    rng,
+    new RNG(42),
     idGen(),
     0,
     "p",
     5.0,
     300,
+    11,
     1.0,
     DEFAULT_CONFIG,
     2.7,
-    1.0,
+    spec,
     1,
   );
-  assertEquals(m.capturedMoon, true);
+  const expectedAU = 15 * 11 * R_EARTH_IN_AU;
   assert(
-    m.eccentricity >= 0.1 && m.eccentricity <= 0.5,
-    `ecc ${m.eccentricity}`,
+    Math.abs(m.orbitRadius - expectedAU) / expectedAU < 1e-3,
+    `AU ${m.orbitRadius}`,
   );
-  const ratio = m.orbitRadius / hillAU(5.0, 300, 1.0);
-  assert(
-    ratio >= 0.30 - 1e-3 && ratio <= 0.60 + 1e-3,
-    `captured band ratio ${ratio}`,
+  const expectedPeriod = Math.round(
+    Math.sqrt(expectedAU ** 3 / (300 * M_EARTH_IN_SOLAR)) * 365.25,
   );
-});
-
-Deno.test("makeMoon: captureProbability=0 yields a regular prograde moon, close in", () => {
-  const rng = new RNG(42);
-  const m = makeMoon(
-    rng,
-    idGen(),
-    0,
-    "p",
-    5.0,
-    300,
-    1.0,
-    DEFAULT_CONFIG,
-    2.7,
-    0.0,
-    1,
-  );
+  assertEquals(m.orbitPeriod, Math.max(1, expectedPeriod));
+  assertEquals(m.moonRegime, "regular");
   assertEquals(m.capturedMoon, undefined);
   assertEquals(m.retrograde, false);
-  assert(m.eccentricity <= 0.05, `regular ecc ${m.eccentricity}`);
-  const ratio = m.orbitRadius / hillAU(5.0, 300, 1.0);
-  assert(
-    ratio >= 0.05 - 1e-3 && ratio <= 0.25 + 1e-3,
-    `regular band ratio ${ratio}`,
-  );
+  assertEquals(m.radius, 0.25);
+  assertEquals(m.mass, 0.0078);
 });
 
-Deno.test("makeMoon: captured moon honors capturedMoonRetrograde (=1 all retrograde, =0 none)", () => {
-  const allRetro = { ...DEFAULT_CONFIG, capturedMoonRetrograde: 1 };
-  const noRetro = { ...DEFAULT_CONFIG, capturedMoonRetrograde: 0 };
-  const a = makeMoon(
-    new RNG(7),
-    idGen(),
-    0,
-    "p",
-    5.0,
-    300,
-    1.0,
-    allRetro,
-    2.7,
-    1.0,
-    1,
-  );
-  const b = makeMoon(
-    new RNG(7),
-    idGen(),
-    0,
-    "p",
-    5.0,
-    300,
-    1.0,
-    noRetro,
-    2.7,
-    1.0,
-    1,
-  );
-  assertEquals(a.retrograde, true);
-  assertEquals(b.retrograde, false);
-});
-
-Deno.test("makeMoon: regular moon never retrograde even if capturedMoonRetrograde=1", () => {
-  const allRetro = { ...DEFAULT_CONFIG, capturedMoonRetrograde: 1 };
+Deno.test("makeMoon: hill-fraction orbit converts via parent Hill sphere; irregular flags captured", () => {
+  const spec = {
+    regime: "irregular" as const,
+    radius: 0.003,
+    density: 0.4,
+    mass: 1.08e-8,
+    orbitHillFraction: 0.4,
+    eccentricity: 0.3,
+    retrograde: true,
+  };
   const m = makeMoon(
     new RNG(7),
     idGen(),
@@ -1024,13 +958,22 @@ Deno.test("makeMoon: regular moon never retrograde even if capturedMoonRetrograd
     "p",
     5.0,
     300,
+    11,
     1.0,
-    allRetro,
+    DEFAULT_CONFIG,
     2.7,
-    0.0,
+    spec,
     1,
   );
-  assertEquals(m.retrograde, false);
+  const expectedAU = 0.4 * hillAU(5.0, 300, 1.0);
+  assert(
+    Math.abs(m.orbitRadius - expectedAU) / expectedAU < 1e-3,
+    `AU ${m.orbitRadius}`,
+  );
+  assertEquals(m.moonRegime, "irregular");
+  assertEquals(m.capturedMoon, true);
+  assertEquals(m.retrograde, true);
+  assertEquals(m.eccentricity, 0.3);
 });
 
 // Phase 3 — retrograde survives the two real persistence paths: deterministic
@@ -1120,8 +1063,7 @@ Deno.test("makeTerrestrial: hot/close orbits skew rocky, cold orbits produce sub
       0.1,
       0,
       0.02,
-      0,
-      0,
+      [],
       cfg,
       2.7,
       1,
@@ -1142,8 +1084,7 @@ Deno.test("makeTerrestrial: hot/close orbits skew rocky, cold orbits produce sub
       5,
       0,
       0.02,
-      0,
-      0,
+      [],
       cfg,
       2.7,
       1,
@@ -1187,8 +1128,7 @@ Deno.test("makeTerrestrial: mass equals density × radius³", () => {
     1,
     0,
     0.02,
-    0,
-    0,
+    [],
     DEFAULT_CONFIG,
     2.7,
     1,
@@ -1421,7 +1361,7 @@ Deno.test("assembleBodySpecs: returns one BodySpec per body the slot loop would 
       typeof spec.retrograde === "boolean",
       "retrograde should be boolean",
     );
-    assert(spec.moonCount >= 0, "moonCount should be non-negative");
+    assert(Array.isArray(spec.moonSpecs), "moonSpecs should be an array");
     assert(
       typeof spec.knownAtStart === "boolean",
       "knownAtStart should be boolean",

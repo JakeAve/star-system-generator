@@ -161,7 +161,7 @@ Deno.test("getRoutes: determinism — identical inputs give identical output", (
 // (Was seed 42 pre-giant-events cutover; the new giant-event roll changed what that
 // seed produces, so this fixture was re-picked to preserve the same shape: a giant
 // with >= 2 moons plus a second body that also carries a moon.)
-const sys42 = generateSolarSystem({ seed: 44 });
+const sys42 = generateSolarSystem({ seed: 18 });
 const giant42 = sys42.objects.find((o) => o.moons.length >= 2);
 
 Deno.test("getRoutes: same-parent moon→moon returns a planetocentric route", () => {

@@ -40,11 +40,6 @@ function drawGiantBody(
   const retrogradeProbability = event.retrogradeProbability ??
     cfg.retrogradeDefaults[physics.resolvedType];
   const retrograde = rng.next() < retrogradeProbability;
-  const moonsRange = event.moonsRange ?? { min: 0, max: 0 };
-  const moonCount = rng.int(moonsRange.min, moonsRange.max);
-  const captureProbability = event.capturedMoons
-    ? 1.0
-    : cfg.captureProbabilityDefaults[physics.resolvedType];
   return {
     population,
     resolvedType: physics.resolvedType,
@@ -53,8 +48,7 @@ function drawGiantBody(
     mass: physics.mass,
     eccentricity,
     retrograde,
-    moonCount,
-    captureProbability,
+    moonSpecs: [],
     knownAtStart: isKnown,
     waterBonus: 0,
   };
