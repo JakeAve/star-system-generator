@@ -421,6 +421,80 @@ const BELT_GAP_CONFIG: GeneratorConfig["beltGaps"] = {
   },
 };
 
+// ── Moon & ring generation (physics-driven, v0.20) ────────────────────────────
+// Anchors: Canup & Ward 2006 (budget ~1e-4 M_p), Domingos et al. 2006
+// (stability 0.49/0.93 r_H), Barnes & O'Brien 2002 (tidal ramp),
+// Nakajima et al. 2022 (1.6 R⊕ impact-moon cut), Bottke et al. 2010
+// (irregular N(>D) ∝ D⁻¹). Count-shaping knobs (poissonMeanMax, moonlets
+// count, minorCount) are tuned against moons_batch_test.ts.
+
+export const MOON_GENERATION: GeneratorConfig["moonGeneration"] = {
+  hardGateRocheMultiple: 5,
+  rocheReferenceMoonDensity: 0.5,
+  ringParticleDensity: 0.16, // porous ice ~0.9 g/cc
+  tidalRamp: { aMinAU: 0.1, aFullAU: 0.6 },
+  giantRegular: {
+    budgetMassFractionMedian: 1.5e-4,
+    budgetSigmaDex: 0.5,
+    jupiterTypeProbability: 0.5,
+    jupiterType: { count: { min: 3, max: 6 }, maxWeightSpread: 5 },
+    saturnType: {
+      dominantShare: { min: 0.85, max: 0.97 },
+      minorCount: { min: 2, max: 8 },
+    },
+    crumbFloorRadiusRe: 0.03, // ~190 km — Mimas-class floor
+    innermostPlanetRadii: { min: 3, max: 8 },
+    spacingRatio: { min: 1.5, max: 2.0 },
+    maxPlanetRadii: 60,
+    maxHillFraction: 0.05,
+    mutualHillFloor: 8,
+    eccentricity: { sigma: 0.005, max: 0.01 },
+  },
+  moonlets: {
+    count: { min: 2, max: 10 },
+    radiusRe: { min: 0.003, max: 0.05 }, // ~20–320 km
+  },
+  irregular: {
+    poissonMeanMax: 10,
+    hillRefAU: 0.3,
+    radiusRe: { min: 0.0016, max: 0.03 }, // ~10–190 km
+    progradeHillRange: { min: 0.10, max: 0.45 },
+    retrogradeHillRange: { min: 0.10, max: 0.65 },
+    retrogradeFraction: 0.72,
+    eccentricity: { min: 0.1, max: 0.6 },
+  },
+  terrestrial: {
+    impactMaxParentRadiusRe: 1.6,
+    impactProbability: 0.15,
+    impactMassRatio: { min: 0.005, max: 0.05 },
+    impactDensity: { min: 0.5, max: 0.71 },
+    impactPlanetRadii: { min: 10, max: 60 },
+    impactEccentricityMax: 0.02,
+    moonletProbability: 0.10,
+    largeParentMoonletProbability: 0.05,
+    moonletCount: { min: 1, max: 2 },
+    moonletRadiusRe: { min: 0.001, max: 0.01 },
+    moonletPlanetRadii: { min: 3, max: 7 },
+    moonletEccentricityMax: 0.05,
+  },
+  dwarfBinary: {
+    probability: 0.10,
+    massRatio: { min: 0.05, max: 0.12 },
+    planetRadii: { min: 15, max: 20 },
+    eccentricityMax: 0.02,
+    circumbinaryMoonletCount: { min: 0, max: 2 },
+    circumbinaryOrbitMultiple: { min: 2.5, max: 5 },
+    moonletProbabilityNoBinary: 0.10,
+  },
+  rings: {
+    probability: 0.9,
+    brightFraction: 0.15,
+    innerPlanetRadii: { min: 1.2, max: 1.5 },
+    faintOuterRocheFraction: { min: 0.55, max: 0.85 },
+    brightOuterRocheFraction: { min: 0.85, max: 1.0 },
+  },
+};
+
 // ── DEFAULT_CONFIG ────────────────────────────────────────────────────────────
 
 export const DEFAULT_CONFIG: GeneratorConfig = {
@@ -445,6 +519,7 @@ export const DEFAULT_CONFIG: GeneratorConfig = {
   starWeights: STAR_WEIGHTS,
   regularMoonHillRange: { min: 0.05, max: 0.25 },
   capturedMoonHillRange: { min: 0.30, max: 0.60 },
+  moonGeneration: MOON_GENERATION,
   tidalLockThresholdDays: { planet: 10, moon: 80 },
   dynamicalSpacing: DYNAMICAL_SPACING,
   baseSequence: BASE_SEQUENCE_CONFIG,

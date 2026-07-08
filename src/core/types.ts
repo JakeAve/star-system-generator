@@ -169,6 +169,142 @@ export interface BeltGapConfig {
   };
 }
 
+/** Formation regime of a generated moon — see docs/superpowers/specs/2026-07-07-moon-generation-design.md. */
+export type MoonRegime =
+  | "regular" // disk-formed major moon of a giant (mass-budgeted)
+  | "moonlet" // small inner moon between rings and innermost major
+  | "irregular" // captured: distant, eccentric, retrograde-biased
+  | "impact" // giant-impact moon of a small terrestrial (Moon/Charon analog)
+  | "binary"; // fractionally huge companion of an outer dwarf planet
+
+/**
+ * Everything Stage A decides about one moon. Stage B's makeMoon converts a
+ * MoonSpec to a CelestialObject without further RNG-drawn physics. Exactly
+ * one of orbitPlanetRadii / orbitHillFraction is set: close-in regimes
+ * (regular/moonlet/impact/binary) scale with the parent's physical radius,
+ * irregulars scale with the parent's Hill sphere.
+ */
+export interface MoonSpec {
+  regime: MoonRegime;
+  /** R⊕ */
+  radius: number;
+  /** ρ⊕ */
+  density: number;
+  /** M⊕ (= density × radius³, precomputed in Stage A) */
+  mass: number;
+  /** Orbit distance in parent (planet) radii — regular/moonlet/impact/binary. */
+  orbitPlanetRadii?: number;
+  /** Orbit distance as a fraction of the parent's Hill radius — irregular. */
+  orbitHillFraction?: number;
+  eccentricity: number;
+  retrograde: boolean;
+}
+
+/** Ring system stored as a planet property (giants only). */
+export interface RingSpec {
+  innerRadiusPlanetRadii: number;
+  outerRadiusPlanetRadii: number;
+  prominence: "faint" | "bright";
+}
+
+/** Physics-driven moon/ring generation parameters. All bands are inclusive. */
+export interface MoonGenerationConfig {
+  /** Hard gate: no moons/rings unless r_H > this × fluid Roche limit. */
+  hardGateRocheMultiple: number;
+  /** Reference moon density (ρ⊕) for Roche/hard-gate calculations. */
+  rocheReferenceMoonDensity: number;
+  /** Ring-particle density (ρ⊕, porous ice) for the ring-zone Roche limit. */
+  ringParticleDensity: number;
+  /**
+   * Tidal-survival ramp (Barnes & O'Brien 2002): f_tide = 0 below aMinAU,
+   * 1 above aFullAU, linear between — evaluated at a_norm = a / (M★)^(1/3).
+   */
+  tidalRamp: { aMinAU: number; aFullAU: number };
+  giantRegular: {
+    /** Median Σ(regular moon mass) / parent mass (Canup & Ward 2006 ~1e-4). */
+    budgetMassFractionMedian: number;
+    /** Log-normal scatter of the budget, in dex. */
+    budgetSigmaDex: number;
+    /** P(Jupiter-type comparable majors) vs Saturn-type (one dominant). */
+    jupiterTypeProbability: number;
+    jupiterType: {
+      count: { min: number; max: number };
+      /** Mass weights drawn uniform in [1, maxWeightSpread]. */
+      maxWeightSpread: number;
+    };
+    saturnType: {
+      dominantShare: { min: number; max: number };
+      minorCount: { min: number; max: number };
+    };
+    /** Budget moons below this radius (R⊕) merge into the largest sibling. */
+    crumbFloorRadiusRe: number;
+    /** Innermost major's orbit draw, planet radii. */
+    innermostPlanetRadii: { min: number; max: number };
+    /** Geometric spacing ratio between adjacent majors. */
+    spacingRatio: { min: number; max: number };
+    /** Outermost regular orbit, planet radii (Iapetus/Moon-class outlier cap). */
+    maxPlanetRadii: number;
+    /** Outermost regular orbit as a Hill fraction (real regulars ≲ 0.05 r_H). */
+    maxHillFraction: number;
+    /** Minimum separation between adjacent majors, mutual Hill radii. */
+    mutualHillFloor: number;
+    eccentricity: { sigma: number; max: number };
+  };
+  moonlets: {
+    count: { min: number; max: number };
+    radiusRe: { min: number; max: number };
+  };
+  irregular: {
+    /** Poisson mean at/above hillRefAU of Hill radius (scaled down below). */
+    poissonMeanMax: number;
+    hillRefAU: number;
+    /** N(>D) ∝ D⁻¹ sampling band, R⊕ (~10–190 km). */
+    radiusRe: { min: number; max: number };
+    progradeHillRange: { min: number; max: number };
+    retrogradeHillRange: { min: number; max: number };
+    retrogradeFraction: number;
+    eccentricity: { min: number; max: number };
+  };
+  terrestrial: {
+    /** Nakajima et al. 2022 vapor-disk cut: no impact moons at/above this radius (R⊕). */
+    impactMaxParentRadiusRe: number;
+    impactProbability: number;
+    /** Log-uniform moon/parent mass-ratio band (Moon/Earth = 0.0123). */
+    impactMassRatio: { min: number; max: number };
+    impactDensity: { min: number; max: number };
+    impactPlanetRadii: { min: number; max: number };
+    impactEccentricityMax: number;
+    /** Captured-moonlet roll for small rocky parents (if no impact moon). */
+    moonletProbability: number;
+    /** Same roll for parents ≥ impactMaxParentRadiusRe (super-Earth/sub-Neptune). */
+    largeParentMoonletProbability: number;
+    moonletCount: { min: number; max: number };
+    moonletRadiusRe: { min: number; max: number };
+    moonletPlanetRadii: { min: number; max: number };
+    moonletEccentricityMax: number;
+  };
+  dwarfBinary: {
+    /** P(binary companion) for dwarf planets beyond the frost line. */
+    probability: number;
+    massRatio: { min: number; max: number };
+    planetRadii: { min: number; max: number };
+    eccentricityMax: number;
+    circumbinaryMoonletCount: { min: number; max: number };
+    /** Circumbinary moonlet orbit as a multiple of the companion's orbit. */
+    circumbinaryOrbitMultiple: { min: number; max: number };
+    /** P(1–2 plain moonlets) when the binary roll fails. */
+    moonletProbabilityNoBinary: number;
+  };
+  rings: {
+    probability: number;
+    brightFraction: number;
+    innerPlanetRadii: { min: number; max: number };
+    /** Outer edge as a fraction of the ring-zone Roche limit. */
+    faintOuterRocheFraction: { min: number; max: number };
+    brightOuterRocheFraction: { min: number; max: number };
+  };
+}
+
 export enum SpectralType {
   A = "A",
   B = "B",
@@ -215,6 +351,10 @@ export interface CelestialObject {
   parentId?: string;
   knownAtStart: boolean;
   capturedMoon?: boolean;
+  /** Set for moons only — formation regime (v0.20 physics-driven moons). */
+  moonRegime?: MoonRegime;
+  /** Set for ringed giants (v0.20). */
+  rings?: RingSpec;
   orbitalPhase: number;
   /** Argument of periapsis (radians, 0–2π): rotates the orbit's major axis. */
   periapsisAngle: number;
@@ -355,6 +495,8 @@ export interface GeneratorConfig {
   regularMoonHillRange: { min: number; max: number };
   /** Distance band (fraction of parent Hill radius) for captured moons */
   capturedMoonHillRange: { min: number; max: number };
+  /** Physics-driven moon & ring generation (v0.20). */
+  moonGeneration: MoonGenerationConfig;
   tidalLockThresholdDays: { planet: number; moon: number };
   /**
    * Mutual-Hill-radius spacing between adjacent major bodies. Δ is the number of
