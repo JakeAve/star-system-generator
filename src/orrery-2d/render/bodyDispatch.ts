@@ -75,7 +75,16 @@ export function drawBody(
       body.id,
       () => buildTerrestrialGeometry(seedFromId(body.id), climate),
     );
-    drawTerrestrial(ctx, body.worldX, body.worldY, r, climate, geom, t);
+    drawTerrestrial(
+      ctx,
+      body.worldX,
+      body.worldY,
+      r,
+      climate,
+      geom,
+      t,
+      camScale,
+    );
     return;
   }
 
@@ -96,6 +105,7 @@ export function drawBody(
       geom,
       t,
       rings,
+      camScale,
     );
     return;
   }
@@ -106,7 +116,16 @@ export function drawBody(
       body.id,
       () => buildSubNeptuneGeometry(seedFromId(body.id), climate),
     );
-    drawSubNeptune(ctx, body.worldX, body.worldY, r, climate, geom, t);
+    drawSubNeptune(
+      ctx,
+      body.worldX,
+      body.worldY,
+      r,
+      climate,
+      geom,
+      t,
+      camScale,
+    );
     return;
   }
 

@@ -133,6 +133,7 @@ function drawRings(
   r: number,
   ringColor: RgbColor,
   rings: RingSpec,
+  camScale: number,
 ): void {
   const bright = rings.prominence === "bright";
   ctx.save();
@@ -140,7 +141,7 @@ function drawRings(
   ctx.rotate(-0.35);
   ctx.strokeStyle = rgbToCss(ringColor);
   ctx.globalAlpha = bright ? 0.75 : 0.35;
-  ctx.lineWidth = Math.max(1, r * (bright ? 0.1 : 0.06));
+  ctx.lineWidth = Math.max(1 / camScale, r * (bright ? 0.1 : 0.06));
   const innerR = rings.innerRadiusPlanetRadii * r;
   const outerR = rings.outerRadiusPlanetRadii * r;
   const squash = 0.28;
@@ -152,7 +153,7 @@ function drawRings(
   ctx.stroke();
   if (bright) {
     ctx.globalAlpha = 0.4;
-    ctx.lineWidth = Math.max(0.6, r * 0.04);
+    ctx.lineWidth = Math.max(0.6 / camScale, r * 0.04);
     const midR = (innerR + outerR) / 2;
     ctx.beginPath();
     ctx.ellipse(0, 0, midR, midR * squash, 0, 0, Math.PI * 2);
@@ -162,7 +163,12 @@ function drawRings(
 }
 
 /** Draws one gas/ice giant's rings (if any), fill, bands, storm, thermal
- * glow, limb haze, and border. `t` is this body's zoom-in progress. */
+ * glow, limb haze, and border. `t` is this body's zoom-in progress.
+ *
+ * `camScale` is required because every `ctx.lineWidth`/small-feature-size
+ * value here is set in WORLD units, which the ambient canvas transform
+ * multiplies by `camScale` before anything reaches the screen — see
+ * terrestrial.ts's `drawTerrestrial` doc comment for the full explanation. */
 export function drawGiant(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -173,6 +179,7 @@ export function drawGiant(
   geom: GiantGeometry,
   t: number,
   rings: RingSpec | undefined,
+  camScale: number,
 ): void {
   const base = hueShift(hexToRgb(BASE_HEX[type][climate]), geom.hueDeg);
   const border = hueShift(hexToRgb(BORDER_HEX[type][climate]), geom.hueDeg);
@@ -181,7 +188,15 @@ export function drawGiant(
   const isCold = climate === ClimateClass.Frozen;
 
   if (rings) {
-    drawRings(ctx, cx, cy, r, tint(bandColor, isCold ? 0 : -10), rings);
+    drawRings(
+      ctx,
+      cx,
+      cy,
+      r,
+      tint(bandColor, isCold ? 0 : -10),
+      rings,
+      camScale,
+    );
   }
 
   ctx.save();
@@ -201,7 +216,7 @@ export function drawGiant(
     ctx.strokeStyle = rgbToCss(
       tint(base, i % 2 === 0 ? (isHot ? 35 : 25) : (isHot ? -35 : -25)),
     );
-    ctx.lineWidth = Math.max(0.6, r * (2 / geom.bands.length) * 0.9);
+    ctx.lineWidth = Math.max(0.6 / camScale, r * (2 / geom.bands.length) * 0.9);
     ctx.beginPath();
     const steps = 20;
     for (let s = 0; s <= steps; s++) {
@@ -262,7 +277,7 @@ export function drawGiant(
     ctx.save();
     ctx.globalAlpha = 0.35 * rimA;
     ctx.strokeStyle = isHot ? "#ffb060" : "#ffffff";
-    ctx.lineWidth = Math.max(0.5, r * 0.022);
+    ctx.lineWidth = Math.max(0.5 / camScale, r * 0.022);
     ctx.beginPath();
     ctx.arc(cx, cy, Math.max(0, r - ctx.lineWidth), -2.5, -0.6);
     ctx.stroke();
@@ -272,6 +287,6 @@ export function drawGiant(
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.strokeStyle = rgbToCss(border);
-  ctx.lineWidth = Math.max(1, r * 0.035);
+  ctx.lineWidth = Math.max(1 / camScale, r * 0.035);
   ctx.stroke();
 }

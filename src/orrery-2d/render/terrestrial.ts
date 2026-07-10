@@ -295,7 +295,16 @@ function drawCrackPath(
 /** Draws one terrestrial world's fill, surface features, and border. `t` is
  * this body's zoom-in progress (see reveal.ts's `zoomT`). Does not draw the
  * highlight ring or orbit — the caller (bodyDispatch.ts / engine.ts) owns
- * camera/selection-state overlays. */
+ * camera/selection-state overlays.
+ *
+ * `camScale` is required because every `ctx.lineWidth`/small-feature-size
+ * value here is set in WORLD units, which the ambient canvas transform
+ * (`ctx.setTransform(camScale, ...)` in engine.ts) then multiplies by
+ * `camScale` before anything reaches the screen. A "minimum visible
+ * thickness" constant (e.g. `0.5`) only means "0.5 screen pixels" if it's
+ * divided by `camScale` first — passing it through unconverted turns a
+ * hairline stroke into a multi-hundred-pixel blob at deep zoom (camScale
+ * can reach 500 — see engine.ts's onWheel/onTouchMove/focus()). */
 export function drawTerrestrial(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -304,6 +313,7 @@ export function drawTerrestrial(
   climate: ClimateClass,
   geom: TerrestrialGeometry,
   t: number,
+  camScale: number,
 ): void {
   const base = hexToRgb(BASE_HEX[geom.surface][climate]);
   const border = hexToRgb(BORDER_HEX[geom.surface][climate]);
@@ -322,7 +332,7 @@ export function drawTerrestrial(
     for (const crack of geom.canyons) {
       const a = revealAlpha(t, crack.threshold, 0.14);
       if (a <= 0.01) continue;
-      ctx.lineWidth = Math.max(0.5, r * 0.02);
+      ctx.lineWidth = Math.max(0.5 / camScale, r * 0.02);
       drawCrackPath(ctx, cx, cy, r, crack, 0.5 * a);
     }
     ctx.globalAlpha = 1;
@@ -396,7 +406,7 @@ export function drawTerrestrial(
     ctx.globalAlpha = 1;
     if (geom.fissures.length) {
       ctx.strokeStyle = rgbToCss(tint(base, -30));
-      ctx.lineWidth = Math.max(0.5, r * 0.02);
+      ctx.lineWidth = Math.max(0.5 / camScale, r * 0.02);
       for (const f of geom.fissures) {
         const a = revealAlpha(t, f.threshold, 0.13);
         if (a <= 0.01) continue;
@@ -414,7 +424,7 @@ export function drawTerrestrial(
       const alpha = 0.12 + 0.22 * t;
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = rgbToCss(tint(base, i % 2 === 0 ? 30 : -30));
-      ctx.lineWidth = Math.max(0.6, r * (0.05 + 0.04 * t));
+      ctx.lineWidth = Math.max(0.6 / camScale, r * (0.05 + 0.04 * t));
       ctx.beginPath();
       const by = cy - r + b.y * r * 2;
       const steps = 24;
@@ -437,7 +447,7 @@ export function drawTerrestrial(
       const crx = cx + Math.cos(cr.angle) * cr.dist * r;
       const cry = cy + Math.sin(cr.angle) * cr.dist * r;
       ctx.globalAlpha = 0.5 * a;
-      ctx.lineWidth = Math.max(0.5, r * 0.025);
+      ctx.lineWidth = Math.max(0.5 / camScale, r * 0.025);
       ctx.beginPath();
       ctx.arc(crx, cry, cr.size * r, 0, Math.PI * 2);
       ctx.stroke();
@@ -483,7 +493,7 @@ export function drawTerrestrial(
       ctx.save();
       ctx.globalAlpha = (geom.surface === "barren" ? 0.55 : 0.35) * rimA;
       ctx.strokeStyle = isHot ? "#ffb060" : "#ffffff";
-      ctx.lineWidth = Math.max(0.5, r * 0.022);
+      ctx.lineWidth = Math.max(0.5 / camScale, r * 0.022);
       ctx.beginPath();
       ctx.arc(cx, cy, Math.max(0, r - ctx.lineWidth), -2.5, -0.6);
       ctx.stroke();
@@ -494,6 +504,6 @@ export function drawTerrestrial(
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.strokeStyle = rgbToCss(border);
-  ctx.lineWidth = Math.max(1, r * 0.035);
+  ctx.lineWidth = Math.max(1 / camScale, r * 0.035);
   ctx.stroke();
 }

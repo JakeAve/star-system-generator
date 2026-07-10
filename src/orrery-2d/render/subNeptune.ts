@@ -84,7 +84,12 @@ function terminator(
 }
 
 /** Draws one sub-Neptune's always-hazy fill, calm banding, optional
- * photoevaporation tail, and border. `t` is this body's zoom-in progress. */
+ * photoevaporation tail, and border. `t` is this body's zoom-in progress.
+ *
+ * `camScale` is required because every `ctx.lineWidth`/small-feature-size
+ * value here is set in WORLD units, which the ambient canvas transform
+ * multiplies by `camScale` before anything reaches the screen — see
+ * terrestrial.ts's `drawTerrestrial` doc comment for the full explanation. */
 export function drawSubNeptune(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -93,6 +98,7 @@ export function drawSubNeptune(
   climate: ClimateClass,
   geom: SubNeptuneGeometry,
   t: number,
+  camScale: number,
 ): void {
   const base = hueShift(hexToRgb(BASE_HEX[climate]), geom.hueDeg);
   const border = hueShift(hexToRgb(BORDER_HEX[climate]), geom.hueDeg);
@@ -116,7 +122,7 @@ export function drawSubNeptune(
     const by = cy - r + b.y * r * 2;
     ctx.globalAlpha = 0.1 + 0.08 * t;
     ctx.strokeStyle = rgbToCss(tint(base, i % 2 === 0 ? 20 : -20));
-    ctx.lineWidth = Math.max(0.6, r * 0.18);
+    ctx.lineWidth = Math.max(0.6 / camScale, r * 0.18);
     ctx.beginPath();
     const steps = 16;
     for (let s = 0; s <= steps; s++) {
@@ -151,7 +157,7 @@ export function drawSubNeptune(
       ctx.arc(
         tx,
         ty,
-        Math.max(0.6, r * 0.05 * (1 - (p.dist - 1) / 1.6)),
+        Math.max(0.6 / camScale, r * 0.05 * (1 - (p.dist - 1) / 1.6)),
         0,
         Math.PI * 2,
       );
@@ -163,6 +169,6 @@ export function drawSubNeptune(
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.strokeStyle = rgbToCss(border);
-  ctx.lineWidth = Math.max(1, r * 0.035);
+  ctx.lineWidth = Math.max(1 / camScale, r * 0.035);
   ctx.stroke();
 }
