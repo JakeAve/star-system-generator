@@ -264,7 +264,7 @@ export function drawGiant(
     ctx.strokeStyle = isHot ? "#ffb060" : "#ffffff";
     ctx.lineWidth = Math.max(0.5, r * 0.022);
     ctx.beginPath();
-    ctx.arc(cx, cy, r - ctx.lineWidth, -2.5, -0.6);
+    ctx.arc(cx, cy, Math.max(0, r - ctx.lineWidth), -2.5, -0.6);
     ctx.stroke();
     ctx.restore();
   }
