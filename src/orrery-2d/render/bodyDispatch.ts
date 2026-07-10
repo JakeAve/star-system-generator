@@ -33,6 +33,11 @@ import {
   type CometGeometry,
   drawComet,
 } from "./comet.ts";
+import {
+  buildDwarfGeometry,
+  drawDwarfPlanet,
+  type DwarfGeometry,
+} from "./dwarfPlanet.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -52,11 +57,9 @@ export interface DispatchBody {
 // shrinks as later tasks add branches, and is replaced by plain defaults
 // once every real ObjectType/MoonRegime is handled.
 const FALLBACK_COLORS: Record<string, string> = {
-  dwarfPlanet: "#7090b0",
   moon: "#aaaaaa",
 };
 const FALLBACK_BORDERS: Record<string, string> = {
-  dwarfPlanet: "#405070",
   moon: "#777777",
 };
 
@@ -65,6 +68,7 @@ const giantCache = createGeometryCache<GiantGeometry>();
 const subNeptuneCache = createGeometryCache<SubNeptuneGeometry>();
 const asteroidCache = createGeometryCache<AsteroidGeometry>();
 const cometCache = createGeometryCache<CometGeometry>();
+const dwarfCache = createGeometryCache<DwarfGeometry>();
 
 function getClimate(body: DispatchBody): ClimateClass {
   return (body.data as { climateClass?: ClimateClass }).climateClass ??
@@ -164,6 +168,25 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "dwarfPlanet") {
+    const climate = getClimate(body);
+    const geom = dwarfCache.getOrBuild(
+      body.id,
+      () => buildDwarfGeometry(seedFromId(body.id)),
+    );
+    drawDwarfPlanet(
+      ctx,
+      body.worldX,
+      body.worldY,
+      r,
+      climate,
+      geom,
+      t,
+      camScale,
+    );
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
   ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
@@ -182,4 +205,5 @@ export function clearBodyDispatchCaches(): void {
   subNeptuneCache.clear();
   asteroidCache.clear();
   cometCache.clear();
+  dwarfCache.clear();
 }
