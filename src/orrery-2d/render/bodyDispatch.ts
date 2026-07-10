@@ -27,6 +27,12 @@ import {
   buildAsteroidGeometry,
   drawAsteroid,
 } from "./asteroid.ts";
+import {
+  buildCometGeometry,
+  cometCloseness,
+  type CometGeometry,
+  drawComet,
+} from "./comet.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -48,18 +54,17 @@ export interface DispatchBody {
 const FALLBACK_COLORS: Record<string, string> = {
   dwarfPlanet: "#7090b0",
   moon: "#aaaaaa",
-  comet: "#88aacc",
 };
 const FALLBACK_BORDERS: Record<string, string> = {
   dwarfPlanet: "#405070",
   moon: "#777777",
-  comet: "#557799",
 };
 
 const terrestrialCache = createGeometryCache<TerrestrialGeometry>();
 const giantCache = createGeometryCache<GiantGeometry>();
 const subNeptuneCache = createGeometryCache<SubNeptuneGeometry>();
 const asteroidCache = createGeometryCache<AsteroidGeometry>();
+const cometCache = createGeometryCache<CometGeometry>();
 
 function getClimate(body: DispatchBody): ClimateClass {
   return (body.data as { climateClass?: ClimateClass }).climateClass ??
@@ -75,7 +80,9 @@ export function drawBody(
   camScale: number,
 ): void {
   const r = Math.max(2 / camScale, body.visualR);
-  const t = zoomT(camScale, body.visualR);
+  const t = body.type === "comet"
+    ? cometCloseness(body.a, body.c, body.worldX, body.worldY)
+    : zoomT(camScale, body.visualR);
 
   if (body.type === "rockyPlanet" || body.type === "superEarth") {
     const climate = getClimate(body);
@@ -148,6 +155,15 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "comet") {
+    const geom = cometCache.getOrBuild(
+      body.id,
+      () => buildCometGeometry(seedFromId(body.id)),
+    );
+    drawComet(ctx, body.worldX, body.worldY, r, geom, t, camScale);
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
   ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
@@ -165,4 +181,5 @@ export function clearBodyDispatchCaches(): void {
   giantCache.clear();
   subNeptuneCache.clear();
   asteroidCache.clear();
+  cometCache.clear();
 }
