@@ -15,10 +15,15 @@ import {
 } from "../view/route-view-model.ts";
 import type { RoutePickTarget, RouteView } from "../view/route-view-model.ts";
 import type { RouteRole } from "../travel/types.ts";
+import { clearBodyDispatchCaches, drawBody } from "./render/bodyDispatch.ts";
 
 const FLY_DURATION = 1.5;
 
-const TYPE_COLORS: Record<string, string> = {
+// Flat colors for route-ghost markers only (drawRoute()'s faint body-tinted
+// discs at a route's node times). Real body fill/border now comes from
+// drawBody() (see bodyDispatch.ts) — ghosts stay flat/simplified on purpose,
+// so this table is intentionally NOT deleted alongside the old TYPE_BORDERS.
+const GHOST_COLORS: Record<string, string> = {
   star: "#fff5b0",
   rockyPlanet: "#c1693a",
   gasGiant: "#d4874e",
@@ -30,18 +35,7 @@ const TYPE_COLORS: Record<string, string> = {
   superEarth: "#b07a52",
   subNeptune: "#7fb7c4",
 };
-const TYPE_BORDERS: Record<string, string> = {
-  star: "#ccc380",
-  rockyPlanet: "#8a4020",
-  gasGiant: "#a05828",
-  iceGiant: "#3a7090",
-  dwarfPlanet: "#405070",
-  asteroid: "#333333",
-  moon: "#777777",
-  comet: "#557799",
-  superEarth: "#7a4f2e",
-  subNeptune: "#4f8893",
-};
+const STAR_BORDER = "#ccc380";
 const SPECTRAL_STAR_COLOR: Record<string, string> = {
   O: "#9bb0ff",
   B: "#aabfff",
@@ -436,28 +430,31 @@ export function createCanvasOrrery(
   }
   function drawBodies() {
     for (const obj of animObjects) {
-      const r = Math.max(2 / cam.scale, obj.visualR);
-      ctx.save();
-      ctx.translate(obj.worldX, obj.worldY);
       if (highlightIds.has(obj.id)) {
+        const r = Math.max(2 / cam.scale, obj.visualR);
+        ctx.save();
+        ctx.translate(obj.worldX, obj.worldY);
         ctx.beginPath();
         ctx.arc(0, 0, r + 4 / cam.scale, 0, Math.PI * 2);
         ctx.strokeStyle = "#7fdfff";
         ctx.lineWidth = 2.5 / cam.scale;
         ctx.stroke();
+        ctx.restore();
       }
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fillStyle = obj.type === "star"
-        ? (SPECTRAL_STAR_COLOR[
+      if (obj.type === "star") {
+        const r = Math.max(2 / cam.scale, obj.visualR);
+        ctx.beginPath();
+        ctx.arc(obj.worldX, obj.worldY, r, 0, Math.PI * 2);
+        ctx.fillStyle = SPECTRAL_STAR_COLOR[
           (obj.data as { spectralType?: string }).spectralType ?? "G"
-        ] ?? "#fff5b0")
-        : (TYPE_COLORS[obj.type] ?? "#ffffff");
-      ctx.fill();
-      ctx.strokeStyle = TYPE_BORDERS[obj.type] ?? "#888";
-      ctx.lineWidth = 1 / cam.scale;
-      ctx.stroke();
-      ctx.restore();
+        ] ?? "#fff5b0";
+        ctx.fill();
+        ctx.strokeStyle = STAR_BORDER;
+        ctx.lineWidth = 1 / cam.scale;
+        ctx.stroke();
+        continue;
+      }
+      drawBody(ctx, obj, cam.scale);
     }
   }
 
@@ -488,7 +485,7 @@ export function createCanvasOrrery(
         const r = Math.max(2 / cam.scale, g.visualR);
         ctx.beginPath();
         ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = TYPE_COLORS[g.type] ?? "#ffffff";
+        ctx.fillStyle = GHOST_COLORS[g.type] ?? "#ffffff";
         ctx.fill();
       }
       ctx.restore();
@@ -730,6 +727,7 @@ export function createCanvasOrrery(
     camAtDrag = null;
     touchCache = {};
     pinchStartDist = null;
+    clearBodyDispatchCaches();
   }
 
   function setSystem(system: SolarSystem | null) {
