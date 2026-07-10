@@ -13,6 +13,11 @@ import {
   type GiantGeometry,
   type GiantType,
 } from "./giants.ts";
+import {
+  buildSubNeptuneGeometry,
+  drawSubNeptune,
+  type SubNeptuneGeometry,
+} from "./subNeptune.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -36,18 +41,17 @@ const FALLBACK_COLORS: Record<string, string> = {
   asteroid: "#555555",
   moon: "#aaaaaa",
   comet: "#88aacc",
-  subNeptune: "#7fb7c4",
 };
 const FALLBACK_BORDERS: Record<string, string> = {
   dwarfPlanet: "#405070",
   asteroid: "#333333",
   moon: "#777777",
   comet: "#557799",
-  subNeptune: "#4f8893",
 };
 
 const terrestrialCache = createGeometryCache<TerrestrialGeometry>();
 const giantCache = createGeometryCache<GiantGeometry>();
+const subNeptuneCache = createGeometryCache<SubNeptuneGeometry>();
 
 function getClimate(body: DispatchBody): ClimateClass {
   return (body.data as { climateClass?: ClimateClass }).climateClass ??
@@ -96,6 +100,16 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "subNeptune") {
+    const climate = getClimate(body);
+    const geom = subNeptuneCache.getOrBuild(
+      body.id,
+      () => buildSubNeptuneGeometry(seedFromId(body.id), climate),
+    );
+    drawSubNeptune(ctx, body.worldX, body.worldY, r, climate, geom, t);
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
   ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
@@ -111,4 +125,5 @@ export function drawBody(
 export function clearBodyDispatchCaches(): void {
   terrestrialCache.clear();
   giantCache.clear();
+  subNeptuneCache.clear();
 }
