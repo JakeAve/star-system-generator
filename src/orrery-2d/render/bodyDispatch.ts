@@ -1,4 +1,8 @@
-import { ClimateClass, type RingSpec } from "../../core/types.ts";
+import {
+  ClimateClass,
+  type ResourceDeposit,
+  type RingSpec,
+} from "../../core/types.ts";
 import { zoomT } from "./reveal.ts";
 import { seedFromId } from "./rng.ts";
 import { createGeometryCache } from "./geometryCache.ts";
@@ -18,6 +22,11 @@ import {
   drawSubNeptune,
   type SubNeptuneGeometry,
 } from "./subNeptune.ts";
+import {
+  type AsteroidGeometry,
+  buildAsteroidGeometry,
+  drawAsteroid,
+} from "./asteroid.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -38,13 +47,11 @@ export interface DispatchBody {
 // once every real ObjectType/MoonRegime is handled.
 const FALLBACK_COLORS: Record<string, string> = {
   dwarfPlanet: "#7090b0",
-  asteroid: "#555555",
   moon: "#aaaaaa",
   comet: "#88aacc",
 };
 const FALLBACK_BORDERS: Record<string, string> = {
   dwarfPlanet: "#405070",
-  asteroid: "#333333",
   moon: "#777777",
   comet: "#557799",
 };
@@ -52,6 +59,7 @@ const FALLBACK_BORDERS: Record<string, string> = {
 const terrestrialCache = createGeometryCache<TerrestrialGeometry>();
 const giantCache = createGeometryCache<GiantGeometry>();
 const subNeptuneCache = createGeometryCache<SubNeptuneGeometry>();
+const asteroidCache = createGeometryCache<AsteroidGeometry>();
 
 function getClimate(body: DispatchBody): ClimateClass {
   return (body.data as { climateClass?: ClimateClass }).climateClass ??
@@ -129,6 +137,17 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "asteroid") {
+    const deposits = (body.data as { deposits?: ResourceDeposit[] }).deposits ??
+      [];
+    const geom = asteroidCache.getOrBuild(
+      body.id,
+      () => buildAsteroidGeometry(seedFromId(body.id), deposits),
+    );
+    drawAsteroid(ctx, body.worldX, body.worldY, r, geom, t, camScale);
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
   ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
@@ -145,4 +164,5 @@ export function clearBodyDispatchCaches(): void {
   terrestrialCache.clear();
   giantCache.clear();
   subNeptuneCache.clear();
+  asteroidCache.clear();
 }
