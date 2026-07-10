@@ -17,14 +17,27 @@ Deno.test("revealAlpha: 0 before threshold, 1 once width past it", () => {
   assertEquals(revealAlpha(0.625, 0.5, 0.25), 0.5);
 });
 
-Deno.test("zoomT: 0 at or below minPx, 1 at or above maxPx", () => {
-  assertEquals(zoomT(1, 5, 6, 70), 0);
-  assertEquals(zoomT(1, 70, 6, 70), 1);
-  assertEquals(zoomT(1, 100, 6, 70), 1);
+Deno.test("zoomT: reaches exactly 1 at the camera's scale cap, for any visualR", () => {
+  // A tiny floor-sized body, a mid-sized planet, and a large gas giant all
+  // reach full zoom-reveal progress once the camera hits its actual max —
+  // the bug this replaced: comparing against a fixed absolute pixel target
+  // meant small bodies could never reach it even at max camera zoom.
+  assertEquals(zoomT(500, 0.015), 1);
+  assertEquals(zoomT(500, 0.03), 1);
+  assertEquals(zoomT(500, 0.07), 1);
 });
 
-Deno.test("zoomT: monotonically increases with camScale * visualR", () => {
-  const low = zoomT(1, 20, 6, 70);
-  const high = zoomT(2, 20, 6, 70);
+Deno.test("zoomT: 0 for a body still far below minPx on screen", () => {
+  assertEquals(zoomT(1, 0.015), 0);
+  assertEquals(zoomT(10, 0.015), 0);
+});
+
+Deno.test("zoomT: monotonically increases with camScale for a fixed visualR", () => {
+  const low = zoomT(100, 0.02);
+  const high = zoomT(300, 0.02);
   if (!(high > low)) throw new Error(`expected ${high} > ${low}`);
+});
+
+Deno.test("zoomT: clamps gracefully even if camScale exceeds the cap", () => {
+  assertEquals(zoomT(600, 0.02), 1);
 });
