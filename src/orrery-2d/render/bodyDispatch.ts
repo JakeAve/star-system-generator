@@ -1,4 +1,4 @@
-import { ClimateClass } from "../../core/types.ts";
+import { ClimateClass, type RingSpec } from "../../core/types.ts";
 import { zoomT } from "./reveal.ts";
 import { seedFromId } from "./rng.ts";
 import { createGeometryCache } from "./geometryCache.ts";
@@ -7,6 +7,12 @@ import {
   drawTerrestrial,
   type TerrestrialGeometry,
 } from "./terrestrial.ts";
+import {
+  buildGiantGeometry,
+  drawGiant,
+  type GiantGeometry,
+  type GiantType,
+} from "./giants.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -26,8 +32,6 @@ export interface DispatchBody {
 // shrinks as later tasks add branches, and is replaced by plain defaults
 // once every real ObjectType/MoonRegime is handled.
 const FALLBACK_COLORS: Record<string, string> = {
-  gasGiant: "#d4874e",
-  iceGiant: "#6ab0d4",
   dwarfPlanet: "#7090b0",
   asteroid: "#555555",
   moon: "#aaaaaa",
@@ -35,8 +39,6 @@ const FALLBACK_COLORS: Record<string, string> = {
   subNeptune: "#7fb7c4",
 };
 const FALLBACK_BORDERS: Record<string, string> = {
-  gasGiant: "#a05828",
-  iceGiant: "#3a7090",
   dwarfPlanet: "#405070",
   asteroid: "#333333",
   moon: "#777777",
@@ -45,6 +47,7 @@ const FALLBACK_BORDERS: Record<string, string> = {
 };
 
 const terrestrialCache = createGeometryCache<TerrestrialGeometry>();
+const giantCache = createGeometryCache<GiantGeometry>();
 
 function getClimate(body: DispatchBody): ClimateClass {
   return (body.data as { climateClass?: ClimateClass }).climateClass ??
@@ -72,6 +75,27 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "gasGiant" || body.type === "iceGiant") {
+    const climate = getClimate(body);
+    const geom = giantCache.getOrBuild(
+      body.id,
+      () => buildGiantGeometry(seedFromId(body.id), climate),
+    );
+    const rings = (body.data as { rings?: RingSpec }).rings;
+    drawGiant(
+      ctx,
+      body.worldX,
+      body.worldY,
+      r,
+      body.type as GiantType,
+      climate,
+      geom,
+      t,
+      rings,
+    );
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
   ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
@@ -86,4 +110,5 @@ export function drawBody(
  * that no longer exist. */
 export function clearBodyDispatchCaches(): void {
   terrestrialCache.clear();
+  giantCache.clear();
 }
