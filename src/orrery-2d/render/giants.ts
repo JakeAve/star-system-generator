@@ -2,6 +2,7 @@ import { ClimateClass, type RingSpec } from "../../core/types.ts";
 import { mulberry32 } from "./rng.ts";
 import { hexToRgb, hueShift, type RgbColor, rgbToCss, tint } from "./color.ts";
 import { revealAlpha } from "./reveal.ts";
+import { terminator } from "./canvasHelpers.ts";
 
 export type GiantType = "gasGiant" | "iceGiant";
 
@@ -98,32 +99,6 @@ export function buildGiantGeometry(
   }
   const hueDeg = (rand() - 0.5) * 24;
   return { bands, storm, glowStreaks, hueDeg };
-}
-
-function terminator(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  strength: number,
-  softness: number,
-  warm: boolean,
-): void {
-  const innerStop = 0.15 + softness * 0.55;
-  const hi = warm ? "255,200,150" : "255,255,255";
-  const grad = ctx.createRadialGradient(
-    cx - r * 0.4,
-    cy - r * 0.4,
-    r * 0.05,
-    cx,
-    cy,
-    r * 1.3,
-  );
-  grad.addColorStop(0, `rgba(${hi},${0.14 * strength})`);
-  grad.addColorStop(innerStop, "rgba(0,0,0,0)");
-  grad.addColorStop(1, `rgba(0,0,0,${0.6 * (0.5 + 0.5 * strength)})`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 }
 
 function drawRings(

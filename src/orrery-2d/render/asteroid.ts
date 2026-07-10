@@ -8,6 +8,7 @@ import {
   type SeededBlob,
 } from "./features.ts";
 import { revealAlpha } from "./reveal.ts";
+import { polygonPath } from "./canvasHelpers.ts";
 
 export type AsteroidComposition = "metallic" | "stony" | "carbonaceous";
 
@@ -93,23 +94,6 @@ export function buildAsteroidGeometry(
     ? buildSeededBlobs(rand, 5, 0.1, 0.6, 0.02, 0.035, 0.15, 0.14, false)
     : [];
   return { composition, shape, craters, facets, frost };
-}
-
-function polygonPath(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  pts: PolygonVertex[],
-  r: number,
-): void {
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const x = cx + Math.cos(pts[i].angle) * pts[i].r * r;
-    const y = cy + Math.sin(pts[i].angle) * pts[i].r * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
 }
 
 function terminator(

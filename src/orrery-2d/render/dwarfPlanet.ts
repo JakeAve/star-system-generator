@@ -81,9 +81,10 @@ function terminator(
   ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 }
 
-/** Draws one dwarf planet's barren fill, craters, signature bright patch,
- * and border. `t` is this body's zoom-in progress. */
 /**
+ * Draws one dwarf planet's barren fill, craters, signature bright patch,
+ * and border. `t` is this body's zoom-in progress.
+ *
  * `camScale` is required because every `ctx.lineWidth` value here is set
  * in WORLD units, which the ambient canvas transform multiplies by
  * `camScale` before anything reaches the screen — see terrestrial.ts's
