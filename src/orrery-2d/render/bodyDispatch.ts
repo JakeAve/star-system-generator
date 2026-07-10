@@ -1,5 +1,6 @@
 import {
   ClimateClass,
+  type MoonRegime,
   type ResourceDeposit,
   type RingSpec,
 } from "../../core/types.ts";
@@ -38,6 +39,7 @@ import {
   drawDwarfPlanet,
   type DwarfGeometry,
 } from "./dwarfPlanet.ts";
+import { MOON_CLIMATE_TINT, moonRenderKind } from "./moons.ts";
 
 /** The subset of engine.ts's AnimObj this module needs. AnimObj already
  * satisfies this shape structurally — no adapter/cast required at the call
@@ -52,16 +54,6 @@ export interface DispatchBody {
   worldY: number;
   visualR: number;
 }
-
-// Fallback for body types not yet migrated to their own render module —
-// shrinks as later tasks add branches, and is replaced by plain defaults
-// once every real ObjectType/MoonRegime is handled.
-const FALLBACK_COLORS: Record<string, string> = {
-  moon: "#aaaaaa",
-};
-const FALLBACK_BORDERS: Record<string, string> = {
-  moon: "#777777",
-};
 
 const terrestrialCache = createGeometryCache<TerrestrialGeometry>();
 const giantCache = createGeometryCache<GiantGeometry>();
@@ -187,11 +179,71 @@ export function drawBody(
     return;
   }
 
+  if (body.type === "moon") {
+    const climate = getClimate(body);
+    const regime = (body.data as { moonRegime?: MoonRegime }).moonRegime ??
+      "regular";
+    const kind = moonRenderKind(regime);
+
+    if (kind === "terrestrial") {
+      const geom = terrestrialCache.getOrBuild(
+        body.id,
+        () => buildTerrestrialGeometry(seedFromId(body.id), climate),
+      );
+      drawTerrestrial(
+        ctx,
+        body.worldX,
+        body.worldY,
+        r,
+        climate,
+        geom,
+        t,
+        camScale,
+      );
+      return;
+    }
+    if (kind === "dwarfStyle") {
+      const geom = dwarfCache.getOrBuild(
+        body.id,
+        () => buildDwarfGeometry(seedFromId(body.id)),
+      );
+      drawDwarfPlanet(
+        ctx,
+        body.worldX,
+        body.worldY,
+        r,
+        climate,
+        geom,
+        t,
+        camScale,
+      );
+      return;
+    }
+    // asteroidMoonlet / asteroidIrregular
+    const deposits = (body.data as { deposits?: ResourceDeposit[] }).deposits ??
+      [];
+    const geom = asteroidCache.getOrBuild(
+      body.id,
+      () => buildAsteroidGeometry(seedFromId(body.id), deposits),
+    );
+    drawAsteroid(
+      ctx,
+      body.worldX,
+      body.worldY,
+      r,
+      geom,
+      t,
+      camScale,
+      MOON_CLIMATE_TINT[climate],
+    );
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(body.worldX, body.worldY, r, 0, Math.PI * 2);
-  ctx.fillStyle = FALLBACK_COLORS[body.type] ?? "#ffffff";
+  ctx.fillStyle = "#ffffff";
   ctx.fill();
-  ctx.strokeStyle = FALLBACK_BORDERS[body.type] ?? "#888";
+  ctx.strokeStyle = "#888";
   ctx.lineWidth = 1 / camScale;
   ctx.stroke();
 }
