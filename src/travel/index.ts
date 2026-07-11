@@ -656,6 +656,35 @@ function massKg(body: CelestialObject): number {
     : body.mass * M_EARTH_KG;
 }
 
+/**
+ * Mass ratio μ = m_parent / (m_central + m_parent), normalizing the
+ * star-M☉ / body-M⊕ unit split (same normalization lagrangeWaypoint uses).
+ */
+export function massRatio(
+  parent: CelestialObject,
+  central: CelestialObject,
+): number {
+  const mParent = massKg(parent);
+  return mParent / (massKg(central) + mParent);
+}
+
+/** Hill radius, AU. Perihelion-conservative: a·(1−e)·∛(μ/3). */
+export function hillRadiusAu(
+  parent: CelestialObject,
+  central: CelestialObject,
+): number {
+  return parent.orbitRadius * (1 - parent.eccentricity) *
+    Math.cbrt(massRatio(parent, central) / 3);
+}
+
+/** L4/L5 linear stability (CR3BP): m_central / m_parent ≥ 24.96. */
+export function isLagrangeStable(
+  parent: CelestialObject,
+  central: CelestialObject,
+): boolean {
+  return massKg(central) / massKg(parent) >= 24.96;
+}
+
 /** A Lagrange point, equilateral (L4/L5) or collinear (L1/L2/L3). */
 export type LagrangePoint = "L1" | "L2" | "L3" | "L4" | "L5";
 

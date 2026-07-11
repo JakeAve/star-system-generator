@@ -9,8 +9,11 @@ import {
   getBestRoutes,
   getBestRoutes3,
   getRoutes,
+  hillRadiusAu,
+  isLagrangeStable,
   lagrangePointGeometry,
   lagrangeWaypoint,
+  massRatio,
   orbitWaypoint,
 } from "./index.ts";
 import { computeOrbit } from "../orbit/index.ts";
@@ -1426,4 +1429,44 @@ Deno.test("orbitWaypoint: routes end-to-end from another body to a planet statio
     routes[0].bodies[routes[0].bodies.length - 1],
     `station:${planet.id}`,
   );
+});
+
+Deno.test("massRatio: normalizes the star-M☉ / body-M⊕ unit split", () => {
+  const planet = { ...system.objects[0], mass: 1 }; // 1 M⊕
+  const expected = M_EARTH_KG / (system.star.mass * M_SUN_KG + M_EARTH_KG);
+  assertAlmostEquals(massRatio(planet, system.star), expected, 1e-18);
+});
+
+Deno.test("massRatio: same-unit parent/central (moon around planet)", () => {
+  const moon = { ...system.objects[0], mass: 1 };
+  const planet = { ...system.objects[0], mass: 99 };
+  assertAlmostEquals(massRatio(moon, planet), 1 / 100, 1e-12);
+});
+
+Deno.test("hillRadiusAu: perihelion-conservative a·(1−e)·∛(μ/3)", () => {
+  const planet = {
+    ...system.objects[0],
+    mass: 1,
+    orbitRadius: 2,
+    eccentricity: 0.1,
+  };
+  const mu = massRatio(planet, system.star);
+  assertAlmostEquals(
+    hillRadiusAu(planet, system.star),
+    2 * 0.9 * Math.cbrt(mu / 3),
+    1e-15,
+  );
+});
+
+Deno.test("isLagrangeStable: planet around a star is stable", () => {
+  const planet = { ...system.objects[0], mass: 1 };
+  assertEquals(isLagrangeStable(planet, system.star), true);
+});
+
+Deno.test("isLagrangeStable: 24.96 mass-ratio threshold", () => {
+  const parent = { ...system.objects[0], mass: 1 };
+  const heavy = { ...system.objects[0], mass: 25 };
+  const light = { ...system.objects[0], mass: 24 };
+  assertEquals(isLagrangeStable(parent, heavy), true);
+  assertEquals(isLagrangeStable(parent, light), false);
 });

@@ -53,10 +53,14 @@ export {
   getBestRoutes,
   getBestRoutes3,
   getRoutes,
+  hillRadiusAu,
+  isLagrangeStable,
   lagrangeWaypoint,
+  massRatio,
   orbitWaypoint,
 } from "./src/travel/index.ts";
 export type { LagrangePoint } from "./src/travel/index.ts";
+export { M_EARTH_KG, M_SUN_KG, muBody, muStar } from "./src/travel/units.ts";
 export { computeOrbit } from "./src/orbit/index.ts";
 export type {
   AppliedSpec,
