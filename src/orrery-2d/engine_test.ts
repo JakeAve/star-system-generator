@@ -177,3 +177,24 @@ Deno.test("onLagrangePick: tap on a marker fires it and suppresses onPick", () =
     dom.restore();
   }
 });
+
+Deno.test("setElapsedDays: snaps the sim clock; getCurrentDay reflects it; positions update on next frame", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    orrery.pause();
+    const planet = system.objects[0];
+    const before = orrery.getObjectWorldPos(planet.id)!;
+    orrery.setElapsedDays(planet.orbitPeriod / 2); // half an orbit
+    dom.pumpFrame(16);
+    assertAlmostEquals(orrery.getCurrentDay(), planet.orbitPeriod / 2, 1e-9);
+    const after = orrery.getObjectWorldPos(planet.id)!;
+    // Half an orbit later the planet must have moved.
+    assert(Math.hypot(after.x - before.x, after.y - before.y) > 0.001);
+  } finally {
+    dom.restore();
+  }
+});

@@ -130,6 +130,8 @@ export interface CanvasOrreryHandle {
   ): { x: number; y: number } | null;
   /** The renderer's current simulation time in days (advances while playing). */
   getCurrentDay(): number;
+  /** Snap the simulation clock to an exact day. Positions update next frame. */
+  setElapsedDays(days: number): void;
   /** Current-frame world position (world units, camera-independent) of a body,
    *  or null if the id is unknown. */
   getObjectWorldPos(id: string): { x: number; y: number } | null;
@@ -904,6 +906,9 @@ export function createCanvasOrrery(
     },
     getCurrentDay() {
       return elapsedDays;
+    },
+    setElapsedDays(days) {
+      elapsedDays = days;
     },
     getObjectWorldPos(id) {
       const o = animObjectsById[id];
