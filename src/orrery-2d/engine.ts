@@ -64,6 +64,9 @@ export interface CanvasOrreryOptions {
     screenX: number,
     screenY: number,
   ) => void;
+  /** Called after each frame's world-space render with the same ctx/transform.
+   *  `scale` is the current camera scale, for screen-constant line widths. */
+  drawOverlay?: (ctx: CanvasRenderingContext2D, scale: number) => void;
 }
 
 interface AnimObj {
@@ -101,6 +104,9 @@ export interface CanvasOrreryHandle {
   setRoute(routeView: RouteView | null): void;
   /** The renderer's current simulation time in days (advances while playing). */
   getCurrentDay(): number;
+  /** Current-frame world position (world units, camera-independent) of a body,
+   *  or null if the id is unknown. */
+  getObjectWorldPos(id: string): { x: number; y: number } | null;
   dispose(): void;
 }
 
@@ -704,6 +710,10 @@ export function createCanvasOrrery(
     drawOrbits();
     drawBodies();
     drawRoute();
+    if (opts.drawOverlay) {
+      applyTransform();
+      opts.drawOverlay(ctx, cam.scale);
+    }
   }
 
   function clearScene() {
@@ -788,6 +798,10 @@ export function createCanvasOrrery(
     },
     getCurrentDay() {
       return elapsedDays;
+    },
+    getObjectWorldPos(id) {
+      const o = animObjectsById[id];
+      return o ? { x: o.worldX, y: o.worldY } : null;
     },
     dispose() {
       clearScene();
