@@ -12,13 +12,16 @@ import {
   hillRadiusAu,
   isLagrangeStable,
   lagrangePointGeometry,
+  lagrangePointStates,
   lagrangeWaypoint,
   massRatio,
   orbitWaypoint,
 } from "./index.ts";
 import { computeOrbit } from "../orbit/index.ts";
+import { eccentricAngleAtTime, orbitPosition } from "../core/kinematics.ts";
 import { EndState, RankMode, type Route, RouteNodeKind } from "./types.ts";
 import { sumPrecise } from "./sum.ts";
+import { stateAt } from "./state.ts";
 import { AU_M, DAY_S, M_EARTH_KG, M_SUN_KG, muStar } from "./units.ts";
 
 const system = generateSolarSystem({ seed: 1 });
@@ -1469,4 +1472,122 @@ Deno.test("isLagrangeStable: 24.96 mass-ratio threshold", () => {
   const light = { ...system.objects[0], mass: 24 };
   assertEquals(isLagrangeStable(parent, heavy), true);
   assertEquals(isLagrangeStable(parent, light), false);
+});
+
+Deno.test("lagrangePointStates: star id returns [], unknown id throws", () => {
+  assertEquals(lagrangePointStates(system, system.star.id), []);
+  assertThrows(
+    () => lagrangePointStates(system, "no-such-body"),
+    Error,
+    "unknown body",
+  );
+});
+
+Deno.test("lagrangePointStates: five points with correct radii (L3 INSIDE the orbit)", () => {
+  const planet = system.objects.find((o) => o.moons.length === 0) ??
+    system.objects[0];
+  const states = lagrangePointStates(system, planet.id);
+  assertEquals(states.map((s) => s.point), ["L1", "L2", "L3", "L4", "L5"]);
+  const mu = massRatio(planet, system.star);
+  const byPoint = Object.fromEntries(states.map((s) => [s.point, s]));
+  const a = planet.orbitRadius;
+  assertAlmostEquals(
+    byPoint.L1.orbitRadiusAu,
+    a * (1 - Math.cbrt(mu / 3)),
+    1e-12,
+  );
+  assertAlmostEquals(
+    byPoint.L2.orbitRadiusAu,
+    a * (1 + Math.cbrt(mu / 3)),
+    1e-12,
+  );
+  assertAlmostEquals(byPoint.L3.orbitRadiusAu, a * (1 - (7 * mu) / 12), 1e-12);
+  assert(byPoint.L3.orbitRadiusAu < a, "L3 must sit inside the parent's orbit");
+  assertAlmostEquals(byPoint.L4.orbitRadiusAu, a, 1e-12);
+  assertAlmostEquals(byPoint.L5.orbitRadiusAu, a, 1e-12);
+});
+
+Deno.test("lagrangePointStates: day-0 positions match lagrangeWaypoint's spec exactly (routing↔rendering)", () => {
+  const planet = system.objects.find((o) => o.moons.length === 0) ??
+    system.objects[0];
+  const states = lagrangePointStates(system, planet.id, 0);
+  const mu = muStar(system.star.mass);
+  for (const s of states) {
+    const wp = lagrangeWaypoint(system, planet, s.point, EndState.Intercept);
+    if (!("spec" in wp)) throw new Error("expected heliocentric spec");
+    const sv = stateAt(
+      {
+        orbitRadiusAu: wp.spec.orbitRadiusAu,
+        eccentricity: wp.spec.eccentricity ?? 0,
+        periapsisAngle: wp.spec.periapsisAngle ?? 0,
+        orbitalPhase: wp.spec.orbitalPhase ?? 0,
+        retrograde: wp.spec.retrograde ?? false,
+      },
+      mu,
+      0,
+    );
+    assertAlmostEquals(s.x, sv.position.x / AU_M, 1e-9);
+    assertAlmostEquals(s.y, sv.position.y / AU_M, 1e-9);
+  }
+});
+
+Deno.test("lagrangePointStates: L1 stays co-linear with the parent under propagation (scaled same-shape ellipse)", () => {
+  const planet = system.objects.find((o) => o.moons.length === 0) ??
+    system.objects[0];
+  const atDay = 137.5;
+  const l1 = lagrangePointStates(system, planet.id, atDay)
+    .find((s) => s.point === "L1")!;
+  // Parent position at the same day via the same kinematics, unscaled AU.
+  const a = planet.orbitRadius;
+  const e = planet.eccentricity;
+  const b = a * Math.sqrt(1 - e * e);
+  const E = eccentricAngleAtTime(
+    planet.orbitalPhase * 2 * Math.PI,
+    planet.orbitPeriod,
+    atDay,
+    e,
+    planet.retrograde,
+  );
+  const parentPos = orbitPosition(a, b, a * e, E, planet.periapsisAngle);
+  const factor = 1 - Math.cbrt(massRatio(planet, system.star) / 3);
+  assertAlmostEquals(l1.x, parentPos.x * factor, 1e-9);
+  assertAlmostEquals(l1.y, parentPos.y * factor, 1e-9);
+});
+
+Deno.test("lagrangePointStates: phase advances with time and flips for retrograde parents", () => {
+  const planet = system.objects.find((o) => o.moons.length === 0) ??
+    system.objects[0];
+  const quarter = planet.orbitPeriod / 4;
+  const l4 = lagrangePointStates(system, planet.id, quarter)
+    .find((s) => s.point === "L4")!;
+  const expected = ((planet.orbitalPhase + 1 / 6 + 0.25) % 1 + 1) % 1;
+  assertAlmostEquals(l4.phase, expected, 1e-9);
+
+  const retroSystem = {
+    ...system,
+    objects: system.objects.map((o) =>
+      o.id === planet.id ? { ...o, retrograde: true } : o
+    ),
+  };
+  const rl4 = lagrangePointStates(retroSystem, planet.id, 0)
+    .find((s) => s.point === "L4")!;
+  const rExpected = ((planet.orbitalPhase - 1 / 6) % 1 + 1) % 1;
+  assertAlmostEquals(rl4.phase, rExpected, 1e-9);
+});
+
+Deno.test("lagrangePointStates: moon parent yields planet-relative states with planet-central mu", () => {
+  if (!giant42) throw new Error("seed 42 fixture missing");
+  const moon = giant42.moons[0];
+  const states = lagrangePointStates(sys42, moon.id);
+  assertEquals(states.length, 5);
+  const byPoint = Object.fromEntries(states.map((s) => [s.point, s]));
+  assertAlmostEquals(byPoint.L4.orbitRadiusAu, moon.orbitRadius, 1e-12);
+  const mu = massRatio(moon, giant42); // both M⊕ — same-unit branch
+  assertAlmostEquals(
+    byPoint.L1.orbitRadiusAu,
+    moon.orbitRadius * (1 - Math.cbrt(mu / 3)),
+    1e-12,
+  );
+  // Planet-relative: magnitudes are moon-orbit scale, not heliocentric scale.
+  assert(Math.hypot(byPoint.L4.x, byPoint.L4.y) < giant42.orbitRadius);
 });

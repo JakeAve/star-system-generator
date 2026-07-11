@@ -2,6 +2,7 @@
 import type { CelestialObject, SolarSystem } from "../core/types.ts";
 import { ObjectType } from "../core/types.ts";
 import type { OrbitResult, OrbitUnavailable } from "../orbit/types.ts";
+import { eccentricAngleAtTime, orbitPosition } from "../core/kinematics.ts";
 import {
   balanceBoxes,
   dedupeRoutes,
@@ -762,6 +763,63 @@ function lagrangeOrbit(
     retrograde: parent.retrograde,
     orbitPeriodDays: parent.orbitPeriod,
   };
+}
+
+/** A Lagrange point's kinematic state at a simulation day. */
+export interface LagrangePointState {
+  point: LagrangePoint;
+  bodyId: string;
+  orbitRadiusAu: number;
+  /** 0..1 mean-anomaly fraction at atDay, parent conventions. */
+  phase: number;
+  /** AU, orbital-plane position at atDay (moon parents: relative to the planet). */
+  x: number;
+  y: number;
+}
+
+const LAGRANGE_POINTS: readonly LagrangePoint[] = [
+  "L1",
+  "L2",
+  "L3",
+  "L4",
+  "L5",
+];
+
+/**
+ * The five Lagrange points of `bodyId` at simulation day `atDay` (default 0).
+ * Positions are Kepler-propagated on the parent's scaled same-shape ellipse at
+ * the PARENT's period (L-points co-rotate with their parent), from the same
+ * spec lagrangeWaypoint emits — a route priced to L4 lands exactly on the
+ * marker. Returns [] for the star; throws for unknown ids.
+ * No stability/mass gating — callers gate (see isLagrangeStable).
+ */
+export function lagrangePointStates(
+  system: SolarSystem,
+  bodyId: string,
+  atDay = 0,
+): LagrangePointState[] {
+  const entry = flatten(system).get(bodyId);
+  if (!entry) throw new Error(`lagrangePointStates: unknown body: ${bodyId}`);
+  const parent = entry.obj;
+  if (parent.type === ObjectType.Star) return [];
+  return LAGRANGE_POINTS.map((point) => {
+    const o = lagrangeOrbit(system, parent, point);
+    const sign = o.retrograde ? -1 : 1;
+    const phase =
+      ((o.orbitalPhase + sign * (atDay / o.orbitPeriodDays)) % 1 + 1) % 1;
+    const a = o.orbitRadiusAu;
+    const e = Math.min(Math.max(o.eccentricity, 0), 0.999);
+    const b = a * Math.sqrt(1 - e * e);
+    const E = eccentricAngleAtTime(
+      o.orbitalPhase * 2 * Math.PI,
+      o.orbitPeriodDays,
+      atDay,
+      e,
+      o.retrograde,
+    );
+    const pos = orbitPosition(a, b, a * e, E, o.periapsisAngle);
+    return { point, bodyId, orbitRadiusAu: a, phase, x: pos.x, y: pos.y };
+  });
 }
 
 /**
