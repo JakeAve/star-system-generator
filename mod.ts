@@ -62,6 +62,8 @@ export {
 } from "./src/travel/index.ts";
 export type { LagrangePoint, LagrangePointState } from "./src/travel/index.ts";
 export { M_EARTH_KG, M_SUN_KG, muBody, muStar } from "./src/travel/units.ts";
+export { moverPosition, orbitPeriodDays } from "./src/travel/movers.ts";
+export type { MoverState } from "./src/travel/movers.ts";
 export { computeOrbit } from "./src/orbit/index.ts";
 export type {
   AppliedSpec,
