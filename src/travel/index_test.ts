@@ -1573,6 +1573,11 @@ Deno.test("lagrangePointStates: phase advances with time and flips for retrograd
     .find((s) => s.point === "L4")!;
   const rExpected = ((planet.orbitalPhase - 1 / 6) % 1 + 1) % 1;
   assertAlmostEquals(rl4.phase, rExpected, 1e-9);
+
+  const rl4Quarter = lagrangePointStates(retroSystem, planet.id, quarter)
+    .find((s) => s.point === "L4")!;
+  const rQuarterExpected = ((planet.orbitalPhase - 1 / 6 - 0.25) % 1 + 1) % 1;
+  assertAlmostEquals(rl4Quarter.phase, rQuarterExpected, 1e-9);
 });
 
 Deno.test("lagrangePointStates: moon parent yields planet-relative states with planet-central mu", () => {
