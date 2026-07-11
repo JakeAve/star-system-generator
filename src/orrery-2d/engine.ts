@@ -24,6 +24,15 @@ import {
   type LagrangeMarkerPos,
   lagrangeMarkerPos,
 } from "./lagrange-markers.ts";
+import {
+  drawMovers,
+  hitTestMovers,
+  type MoverAnchor,
+  moverMarkerPos,
+  type MoverStyle,
+  type MoverWorldPos,
+} from "./mover-markers.ts";
+import type { MoverState } from "../travel/movers.ts";
 
 const FLY_DURATION = 1.5;
 
@@ -78,6 +87,18 @@ export interface CanvasOrreryOptions {
   /** Fired when the user taps an L-point marker (hit precedence: routes >
    *  L-point markers > bodies). */
   onLagrangePick?: (target: { bodyId: string; point: LagrangePoint }) => void;
+  /** Fired when the user taps a mover (precedence: routes > lagrange > movers > bodies). */
+  onMoverPick?: (id: string) => void;
+}
+
+/** An entity rendered and propagated by the engine (station, future probe). */
+export interface MoverView {
+  id: string;
+  state: MoverState;
+  /** Marker + badge tint; defaults to the route-overlay yellow. */
+  color?: string;
+  /** Short badge text (e.g. a faction glyph character). */
+  label?: string;
 }
 
 interface AnimObj {
@@ -135,6 +156,12 @@ export interface CanvasOrreryHandle {
   /** Current-frame world position (world units, camera-independent) of a body,
    *  or null if the id is unknown. */
   getObjectWorldPos(id: string): { x: number; y: number } | null;
+  /** Show mover markers. Engine recomputes positions from its own clock each
+   *  frame. Replaces the current set; pass [] to clear. Movers with unknown
+   *  anchors and route-kind movers are skipped. */
+  setMovers(movers: MoverView[]): void;
+  /** Current-frame world position of a mover, or null if unknown/skipped. */
+  getMoverWorldPos(id: string): { x: number; y: number } | null;
   dispose(): void;
 }
 
@@ -162,6 +189,7 @@ export function createCanvasOrrery(
   let hoveredRouteId: string | null = null;
   let currentSystem: SolarSystem | null = null;
   let lagrangeMarkerBodies: { obj: AnimObj; mu: number }[] = [];
+  let currentMovers: MoverView[] = [];
   let lagrangeSelected:
     | { bodyId: string; point: LagrangePoint }
     | undefined;
@@ -180,6 +208,46 @@ export function createCanvasOrrery(
         const pos = lagrangeMarkerPos(obj, point, mu, elapsedDays);
         out.push({ bodyId: obj.id, point, x: pos.x, y: pos.y });
       }
+    }
+    return out;
+  }
+
+  function moverAnchorOf(obj: AnimObj): MoverAnchor {
+    const mass = (obj.data as { mass?: number }).mass ?? 0;
+    return {
+      worldX: obj.worldX,
+      worldY: obj.worldY,
+      isStar: obj.type === "star",
+      isMoon: obj.parentId !== null,
+      massSolar: mass,
+      massEarths: mass,
+    };
+  }
+
+  function currentMoverPositions(): MoverWorldPos[] {
+    const out: MoverWorldPos[] = [];
+    if (!currentSystem) return out;
+    for (const mv of currentMovers) {
+      const s = mv.state;
+      if (s.kind === "route") continue; // reserved — not implemented
+      const obj = animObjectsById[s.bodyId];
+      if (!obj) continue;
+      if (s.kind === "orbit") {
+        const pos = moverMarkerPos(moverAnchorOf(obj), s, elapsedDays);
+        out.push({ id: mv.id, x: pos.x, y: pos.y });
+        continue;
+      }
+      // lagrange: same math as getLagrangeWorldPos (planets only, like markers)
+      if (obj.type === "star" || obj.parentId !== null) continue;
+      const body = currentSystem.objects.find((o) => o.id === s.bodyId);
+      if (!body) continue;
+      const pos = lagrangeMarkerPos(
+        obj,
+        s.point,
+        massRatio(body, currentSystem.star),
+        elapsedDays,
+      );
+      out.push({ id: mv.id, x: pos.x, y: pos.y });
     }
     return out;
   }
@@ -263,6 +331,13 @@ export function createCanvasOrrery(
       );
       if (lagrangeHit) {
         opts.onLagrangePick(lagrangeHit);
+        return;
+      }
+    }
+    if (opts.onMoverPick && currentMovers.length > 0) {
+      const moverHit = hitTestMovers(currentMoverPositions(), wx, wy, MIN_HIT);
+      if (moverHit) {
+        opts.onMoverPick(moverHit.id);
         return;
       }
     }
@@ -781,6 +856,13 @@ export function createCanvasOrrery(
         lagrangeSelected,
       );
     }
+    if (currentMovers.length > 0) {
+      const styles: Record<string, MoverStyle> = {};
+      for (const mv of currentMovers) {
+        styles[mv.id] = { color: mv.color, label: mv.label };
+      }
+      drawMovers(ctx, cam.scale, currentMoverPositions(), styles);
+    }
     if (opts.drawOverlay) {
       applyTransform();
       opts.drawOverlay(ctx, cam.scale);
@@ -801,6 +883,7 @@ export function createCanvasOrrery(
     currentSystem = null;
     lagrangeMarkerBodies = [];
     lagrangeSelected = undefined;
+    currentMovers = [];
     elapsedDays = 0;
     lastTime = null;
     paused = false;
@@ -913,6 +996,13 @@ export function createCanvasOrrery(
     getObjectWorldPos(id) {
       const o = animObjectsById[id];
       return o ? { x: o.worldX, y: o.worldY } : null;
+    },
+    setMovers(movers) {
+      currentMovers = [...movers];
+    },
+    getMoverWorldPos(id) {
+      const m = currentMoverPositions().find((m) => m.id === id) ?? null;
+      return m ? { x: m.x, y: m.y } : null;
     },
     dispose() {
       clearScene();

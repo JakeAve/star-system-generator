@@ -198,3 +198,102 @@ Deno.test("setElapsedDays: snaps the sim clock; getCurrentDay reflects it; posit
     dom.restore();
   }
 });
+
+Deno.test("setMovers/getMoverWorldPos: orbit mover rings its planet; lagrange mover matches getLagrangeWorldPos; unknown/route skipped", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects[0];
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    orrery.setMovers([
+      {
+        id: "st-1",
+        state: {
+          kind: "orbit",
+          bodyId: planet.id,
+          orbitRadiusAu: 0.005,
+          phase0: 0,
+        },
+        color: "#ff0000",
+        label: "K",
+      },
+      {
+        id: "st-2",
+        state: { kind: "lagrange", bodyId: planet.id, point: "L4" },
+      },
+      {
+        id: "ghost",
+        state: {
+          kind: "orbit",
+          bodyId: "unknown",
+          orbitRadiusAu: 1,
+          phase0: 0,
+        },
+      },
+    ]);
+    dom.pumpFrame(0);
+    const planetPos = orrery.getObjectWorldPos(planet.id)!;
+    const st1 = orrery.getMoverWorldPos("st-1")!;
+    assertAlmostEquals(
+      Math.hypot(st1.x - planetPos.x, st1.y - planetPos.y),
+      0.005 * 100, // AU_SCALE
+      1e-9,
+    );
+    const st2 = orrery.getMoverWorldPos("st-2")!;
+    const l4 = orrery.getLagrangeWorldPos(planet.id, "L4")!;
+    assertAlmostEquals(st2.x, l4.x, 1e-9);
+    assertAlmostEquals(st2.y, l4.y, 1e-9);
+    assertEquals(orrery.getMoverWorldPos("ghost"), null);
+    assertEquals(orrery.getMoverWorldPos("nope"), null);
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("onMoverPick: tap on a mover fires it and suppresses onPick", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects[0];
+    const picked: string[] = [];
+    const bodyPicked: string[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      onMoverPick: (id) => picked.push(id),
+      onPick: (id) => bodyPicked.push(id),
+    });
+    orrery.setSystem(system);
+    orrery.setMovers([{
+      id: "st-1",
+      state: {
+        kind: "orbit",
+        bodyId: planet.id,
+        orbitRadiusAu: 0.005,
+        phase0: 0,
+      },
+    }]);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    // Reconstruct the initial camera exactly as setSystem does, to map the
+    // mover's world position to screen coordinates for the synthetic tap
+    // (same mechanism as the onLagrangePick test above).
+    const maxR = Math.max(
+      1,
+      ...system.objects.map((o) => {
+        const p = orbitParams(o.orbitRadius, o.eccentricity, false);
+        return p.a + Math.abs(p.c);
+      }),
+    );
+    const scale = Math.min(800, 600) / 2 / maxR * 0.8;
+    const pos = orrery.getMoverWorldPos("st-1")!;
+    const sx = pos.x * scale + 800 / 2;
+    const sy = pos.y * scale + 600 / 2;
+    dom.listeners.get("mousedown")!({ clientX: sx, clientY: sy });
+    dom.listeners.get("mouseup")!({ clientX: sx, clientY: sy });
+    assertEquals(picked, ["st-1"]);
+    assertEquals(bodyPicked, []);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
