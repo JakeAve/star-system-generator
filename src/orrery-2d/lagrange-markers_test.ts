@@ -43,9 +43,11 @@ Deno.test("lagrangeMarkerPos: retrograde parent flips L4 to trail", () => {
   assertAlmostEquals(pos.y, 100 * Math.sin(-Math.PI / 3), 1e-9);
 });
 
-Deno.test("lagrangeMarkerPos: agrees with lagrangePointStates × AU_SCALE (rendering↔API)", () => {
-  const system = generateSolarSystem({ seed: 1 });
-  const planet = system.objects[0];
+function assertMarkerPosAgreesWithLagrangePointStates(
+  system: ReturnType<typeof generateSolarSystem>,
+  planet: (typeof system.objects)[number],
+  atDay: number,
+) {
   const p = orbitParams(planet.orbitRadius, planet.eccentricity, false);
   const parent = {
     a: p.a,
@@ -57,12 +59,29 @@ Deno.test("lagrangeMarkerPos: agrees with lagrangePointStates × AU_SCALE (rende
     retrograde: planet.retrograde,
   };
   const mu = massRatio(planet, system.star);
-  const atDay = 42;
   for (const s of lagrangePointStates(system, planet.id, atDay)) {
     const pos = lagrangeMarkerPos(parent, s.point, mu, atDay);
     assertAlmostEquals(pos.x, s.x * AU_SCALE, 1e-6);
     assertAlmostEquals(pos.y, s.y * AU_SCALE, 1e-6);
   }
+}
+
+Deno.test("lagrangeMarkerPos: agrees with lagrangePointStates × AU_SCALE (rendering↔API)", () => {
+  const system = generateSolarSystem({ seed: 1 });
+  const planet = system.objects[0];
+  assert(!planet.retrograde, "expected system.objects[0] to be prograde");
+  assertMarkerPosAgreesWithLagrangePointStates(system, planet, 42);
+});
+
+Deno.test("lagrangeMarkerPos: agrees with lagrangePointStates × AU_SCALE (rendering↔API, retrograde parent)", () => {
+  const system = generateSolarSystem({ seed: 1 });
+  const planet = system.objects.find((o) => o.retrograde);
+  if (!planet) {
+    throw new Error(
+      "expected seed 1 to contain a retrograde top-level object",
+    );
+  }
+  assertMarkerPosAgreesWithLagrangePointStates(system, planet, 42);
 });
 
 Deno.test("hitTestLagrangeMarkers: nearest within radius wins; misses return null", () => {
