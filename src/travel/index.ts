@@ -713,6 +713,57 @@ export function lagrangePointGeometry(
   }
 }
 
+interface LagrangeOrbit {
+  central: CelestialObject;
+  isMoonParent: boolean;
+  orbitRadiusAu: number;
+  eccentricity: number;
+  periapsisAngle: number; // radians (internal convention, matches VirtualBodySpec)
+  orbitalPhase: number; // 0..1 mean-anomaly fraction at t=0
+  retrograde: boolean;
+  orbitPeriodDays: number; // the PARENT's period — L-points co-rotate
+}
+
+/**
+ * The L-point's orbit around the parent's central body: the parent's orbit
+ * scaled by the collinear radius factor, phase-shifted by the (retrograde-
+ * flipped) equilateral offset. Single source of truth for lagrangeWaypoint
+ * and lagrangePointStates, so routing and rendering can never diverge.
+ * The period is the PARENT's — L-points co-rotate with their parent; do not
+ * apply Kepler's third law at the scaled radius.
+ */
+function lagrangeOrbit(
+  system: SolarSystem,
+  parent: CelestialObject,
+  point: LagrangePoint,
+): LagrangeOrbit {
+  if (parent.type === ObjectType.Star) {
+    throw new Error("lagrangeOrbit: a star has no Lagrange points");
+  }
+  const central = parent.type === ObjectType.Moon
+    ? flatten(system).get(parent.parentId!)?.obj
+    : system.star;
+  if (!central) {
+    throw new Error("lagrangeOrbit: could not resolve the central body");
+  }
+  const mu = massRatio(parent, central);
+  const { radiusFactor, phaseOffset } = lagrangePointGeometry(point, mu);
+  // L4/L5 lead/trail in the direction of motion; a retrograde parent reverses
+  // that direction, so flip the equilateral offset. L1/L2 (offset 0) and L3
+  // (180°, sign-symmetric) are unaffected.
+  const signedPhaseOffset = parent.retrograde ? -phaseOffset : phaseOffset;
+  return {
+    central,
+    isMoonParent: parent.type === ObjectType.Moon,
+    orbitRadiusAu: parent.orbitRadius * radiusFactor,
+    eccentricity: parent.eccentricity,
+    periapsisAngle: parent.periapsisAngle,
+    orbitalPhase: ((parent.orbitalPhase + signedPhaseOffset) % 1 + 1) % 1,
+    retrograde: parent.retrograde,
+    orbitPeriodDays: parent.orbitPeriod,
+  };
+}
+
 /**
  * Build a waypoint at a parent body's Lagrange point.
  * - Equilateral (L4 leading +60°, L5 trailing -60°): co-orbital with the parent.
@@ -737,46 +788,28 @@ export function lagrangeWaypoint(
       "lagrangeWaypoint: a star has no Lagrange points to anchor to",
     );
   }
-
-  // Central body: the star for a planet, the parent planet for a moon.
-  const central = parent.type === ObjectType.Moon
-    ? flatten(system).get(parent.parentId!)?.obj
-    : system.star;
-  if (!central) {
-    throw new Error("lagrangeWaypoint: could not resolve the central body");
-  }
-
-  const mParent = massKg(parent);
-  const mu = mParent / (massKg(central) + mParent);
-  const { radiusFactor, phaseOffset } = lagrangePointGeometry(point, mu);
-  const radius = parent.orbitRadius * radiusFactor;
-
-  if (parent.type === ObjectType.Moon) {
+  const o = lagrangeOrbit(system, parent, point);
+  if (o.isMoonParent) {
     // Planetocentric: co-orbital appendage routing is free-phase, so the phase
     // offset is not carried (L3's 180° is dropped); only the radius offset is.
     return {
       pSpec: {
         id: `${point}:${parent.id}`,
         parentId: parent.parentId!,
-        orbitRadiusAu: radius,
+        orbitRadiusAu: o.orbitRadiusAu,
       },
       type,
     };
   }
-
   // Heliocentric: co-orbital with the planet around the star.
-  // L4/L5 lead/trail in the direction of motion; for a retrograde parent that
-  // direction is reversed, so flip the equilateral phase offset's sign. L1/L2
-  // (offset 0) and L3 (180°, sign-symmetric) are unaffected.
-  const signedPhaseOffset = parent.retrograde ? -phaseOffset : phaseOffset;
   return {
     spec: {
       id: `${point}:${parent.id}`,
-      orbitRadiusAu: radius,
-      eccentricity: parent.eccentricity,
-      periapsisAngle: parent.periapsisAngle,
-      orbitalPhase: ((parent.orbitalPhase + signedPhaseOffset) % 1 + 1) % 1,
-      retrograde: parent.retrograde,
+      orbitRadiusAu: o.orbitRadiusAu,
+      eccentricity: o.eccentricity,
+      periapsisAngle: o.periapsisAngle,
+      orbitalPhase: o.orbitalPhase,
+      retrograde: o.retrograde,
     },
     type,
   };
