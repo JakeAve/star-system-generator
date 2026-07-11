@@ -1,7 +1,10 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { createCanvasOrrery } from "./engine.ts";
 import { installFakeDom } from "./testing/fake-dom.ts";
 import { generateSolarSystem } from "../core/generator.ts";
+import { massRatio } from "../travel/index.ts";
+import { lagrangeMarkerPos } from "./lagrange-markers.ts";
+import { orbitParams } from "../core/kinematics.ts";
 
 Deno.test("createCanvasOrrery is a factory function", () => {
   assertEquals(typeof createCanvasOrrery, "function");
@@ -49,6 +52,126 @@ Deno.test("drawOverlay: called each frame with the camera scale, after the world
     dom.pumpFrame(16);
     assertEquals(seen.length, 1); // the first pump only seeds lastTime
     assert(seen[0] > 0);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+function firstPlanetId(system: ReturnType<typeof generateSolarSystem>): string {
+  return system.objects[0].id;
+}
+
+Deno.test("setLagrangeMarkers: draws five labeled markers for a planet; ignores star/moon/unknown ids", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    const withMoons = system.objects.find((o) => o.moons.length > 0);
+    orrery.setLagrangeMarkers([
+      firstPlanetId(system),
+      system.star.id, // ignored: star
+      ...(withMoons ? [withMoons.moons[0].id] : []), // ignored: moon (deferred)
+      "no-such-id", // ignored: unknown
+    ]);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const labels = dom.calls
+      .filter((c) => c.method === "fillText")
+      .map((c) => c.args[0])
+      .filter((t) => typeof t === "string" && /^L[1-5]$/.test(t));
+    assertEquals(labels, ["L1", "L2", "L3", "L4", "L5"]); // exactly one body's markers
+    orrery.setLagrangeMarkers([]);
+    dom.calls.length = 0;
+    dom.pumpFrame(32);
+    assertEquals(
+      dom.calls.filter((c) =>
+        c.method === "fillText" && /^L[1-5]$/.test(String(c.args[0]))
+      ).length,
+      0,
+    );
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("getLagrangeWorldPos: matches the pure marker math; null for moon/star/unknown", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects[0];
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const got = orrery.getLagrangeWorldPos(planet.id, "L4");
+    if (!got) throw new Error("expected a position");
+    const p = orbitParams(planet.orbitRadius, planet.eccentricity, false);
+    const expected = lagrangeMarkerPos(
+      {
+        a: p.a,
+        b: p.b,
+        c: p.c,
+        periapsisAngle: planet.periapsisAngle ?? 0,
+        initialAngle: (planet.orbitalPhase ?? 0) * Math.PI * 2,
+        orbitPeriod: planet.orbitPeriod,
+        retrograde: planet.retrograde,
+      },
+      "L4",
+      massRatio(planet, system.star),
+      orrery.getCurrentDay(),
+    );
+    assertAlmostEquals(got.x, expected.x, 1e-9);
+    assertAlmostEquals(got.y, expected.y, 1e-9);
+    assertEquals(orrery.getLagrangeWorldPos(system.star.id, "L4"), null);
+    assertEquals(orrery.getLagrangeWorldPos("no-such-id", "L1"), null);
+    const withMoons = system.objects.find((o) => o.moons.length > 0);
+    if (withMoons) {
+      assertEquals(
+        orrery.getLagrangeWorldPos(withMoons.moons[0].id, "L4"),
+        null,
+      );
+    }
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("onLagrangePick: tap on a marker fires it and suppresses onPick", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects[0];
+    const picked: unknown[] = [];
+    const bodyPicked: string[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      onLagrangePick: (t) => picked.push(t),
+      onPick: (id) => bodyPicked.push(id),
+    });
+    orrery.setSystem(system);
+    orrery.setLagrangeMarkers([planet.id]);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    // Reconstruct the initial camera exactly as setSystem does, to map the
+    // L4 world position to screen coordinates for the synthetic tap.
+    const maxR = Math.max(
+      1,
+      ...system.objects.map((o) => {
+        const p = orbitParams(o.orbitRadius, o.eccentricity, false);
+        return p.a + Math.abs(p.c);
+      }),
+    );
+    const scale = Math.min(800, 600) / 2 / maxR * 0.8;
+    const l4 = orrery.getLagrangeWorldPos(planet.id, "L4")!;
+    const sx = l4.x * scale + 800 / 2;
+    const sy = l4.y * scale + 600 / 2;
+    dom.listeners.get("mousedown")!({ clientX: sx, clientY: sy });
+    dom.listeners.get("mouseup")!({ clientX: sx, clientY: sy });
+    assertEquals(picked, [{ bodyId: planet.id, point: "L4" }]);
+    assertEquals(bodyPicked, []);
     orrery.dispose();
   } finally {
     dom.restore();

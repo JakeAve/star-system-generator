@@ -16,6 +16,14 @@ import {
 import type { RoutePickTarget, RouteView } from "../view/route-view-model.ts";
 import type { RouteRole } from "../travel/types.ts";
 import { clearBodyDispatchCaches, drawBody } from "./render/bodyDispatch.ts";
+import { massRatio } from "../travel/index.ts";
+import type { LagrangePoint } from "../travel/index.ts";
+import {
+  drawLagrangeMarkers,
+  hitTestLagrangeMarkers,
+  type LagrangeMarkerPos,
+  lagrangeMarkerPos,
+} from "./lagrange-markers.ts";
 
 const FLY_DURATION = 1.5;
 
@@ -67,6 +75,9 @@ export interface CanvasOrreryOptions {
   /** Called after each frame's world-space render with the same ctx/transform.
    *  `scale` is the current camera scale, for screen-constant line widths. */
   drawOverlay?: (ctx: CanvasRenderingContext2D, scale: number) => void;
+  /** Fired when the user taps an L-point marker (hit precedence: routes >
+   *  L-point markers > bodies). */
+  onLagrangePick?: (target: { bodyId: string; point: LagrangePoint }) => void;
 }
 
 interface AnimObj {
@@ -102,6 +113,21 @@ export interface CanvasOrreryHandle {
   setRoutes(routeViews: RouteView[]): void;
   /** Convenience wrapper over setRoutes for a single route (or null to clear). */
   setRoute(routeView: RouteView | null): void;
+  /** Show L-point markers for these bodies. The engine recomputes positions
+   *  from its own sim clock each frame, so markers co-rotate with their
+   *  parents. Replaces current markers; pass [] to clear. Planets only for
+   *  now — star, moon, and unknown ids are ignored. */
+  setLagrangeMarkers(
+    bodyIds: string[],
+    opts?: { selected?: { bodyId: string; point: LagrangePoint } },
+  ): void;
+  /** Current-frame world position (world units, camera-independent) of a
+   *  body's L-point — the L-point analog of getObjectWorldPos. Null if the
+   *  body is unknown, the star, or a moon (moon markers are deferred). */
+  getLagrangeWorldPos(
+    bodyId: string,
+    point: LagrangePoint,
+  ): { x: number; y: number } | null;
   /** The renderer's current simulation time in days (advances while playing). */
   getCurrentDay(): number;
   /** Current-frame world position (world units, camera-independent) of a body,
@@ -132,6 +158,29 @@ export function createCanvasOrrery(
   let highlightIds: Set<string> = new Set();
   let currentRoutes: RouteView[] = [];
   let hoveredRouteId: string | null = null;
+  let currentSystem: SolarSystem | null = null;
+  let lagrangeMarkerBodies: { obj: AnimObj; mu: number }[] = [];
+  let lagrangeSelected:
+    | { bodyId: string; point: LagrangePoint }
+    | undefined;
+  const LAGRANGE_POINTS: readonly LagrangePoint[] = [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+  ];
+
+  function currentLagrangeMarkers(): LagrangeMarkerPos[] {
+    const out: LagrangeMarkerPos[] = [];
+    for (const { obj, mu } of lagrangeMarkerBodies) {
+      for (const point of LAGRANGE_POINTS) {
+        const pos = lagrangeMarkerPos(obj, point, mu, elapsedDays);
+        out.push({ bodyId: obj.id, point, x: pos.x, y: pos.y });
+      }
+    }
+    return out;
+  }
   // Marching-chevron animation: subtle directional flow along route legs.
   // Tunables — spacing/size are screen px (divided by scale); speed is spacings/sec.
   const CHEVRON_SPACING_PX = 46;
@@ -202,6 +251,18 @@ export function createCanvasOrrery(
     if (routeHit) {
       opts.onRoutePick?.(routeHit);
       return;
+    }
+    if (opts.onLagrangePick && lagrangeMarkerBodies.length > 0) {
+      const lagrangeHit = hitTestLagrangeMarkers(
+        currentLagrangeMarkers(),
+        wx,
+        wy,
+        MIN_HIT,
+      );
+      if (lagrangeHit) {
+        opts.onLagrangePick(lagrangeHit);
+        return;
+      }
     }
     let best: AnimObj | null = null, bestDist = Infinity;
     for (const obj of animObjects) {
@@ -710,6 +771,14 @@ export function createCanvasOrrery(
     drawOrbits();
     drawBodies();
     drawRoute();
+    if (lagrangeMarkerBodies.length > 0) {
+      drawLagrangeMarkers(
+        ctx,
+        cam.scale,
+        currentLagrangeMarkers(),
+        lagrangeSelected,
+      );
+    }
     if (opts.drawOverlay) {
       applyTransform();
       opts.drawOverlay(ctx, cam.scale);
@@ -727,6 +796,9 @@ export function createCanvasOrrery(
     highlightIds = new Set();
     currentRoutes = [];
     hoveredRouteId = null;
+    currentSystem = null;
+    lagrangeMarkerBodies = [];
+    lagrangeSelected = undefined;
     elapsedDays = 0;
     lastTime = null;
     paused = false;
@@ -757,6 +829,7 @@ export function createCanvasOrrery(
       return;
     }
     currentSeed = system.seed;
+    currentSystem = system;
     animObjects = buildAnimObjects(system);
     animObjectsById = Object.fromEntries(animObjects.map((o) => [o.id, o]));
     starfield = buildStarfield(system.seed, canvas.width, canvas.height);
@@ -795,6 +868,39 @@ export function createCanvasOrrery(
       currentRoutes = routeView ? [routeView] : [];
       hoveredRouteId = null;
       opts.onRouteHover?.(null, 0, 0);
+    },
+    setLagrangeMarkers(bodyIds, markerOpts) {
+      lagrangeSelected = markerOpts?.selected;
+      lagrangeMarkerBodies = [];
+      if (!currentSystem) return;
+      for (const id of bodyIds) {
+        const obj = animObjectsById[id];
+        // Planets only: stars have no L-points; moon markers are deferred
+        // (tiny at heliocentric zoom — see the design spec).
+        if (!obj || obj.type === "star" || obj.parentId !== null) continue;
+        const body = currentSystem.objects.find((o) => o.id === id);
+        if (!body) continue;
+        lagrangeMarkerBodies.push({
+          obj,
+          mu: massRatio(body, currentSystem.star),
+        });
+      }
+    },
+    getLagrangeWorldPos(bodyId, point) {
+      const obj = animObjectsById[bodyId];
+      if (
+        !obj || obj.type === "star" || obj.parentId !== null || !currentSystem
+      ) {
+        return null;
+      }
+      const body = currentSystem.objects.find((o) => o.id === bodyId);
+      if (!body) return null;
+      return lagrangeMarkerPos(
+        obj,
+        point,
+        massRatio(body, currentSystem.star),
+        elapsedDays,
+      );
     },
     getCurrentDay() {
       return elapsedDays;
