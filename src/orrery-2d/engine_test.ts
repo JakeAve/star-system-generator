@@ -297,3 +297,74 @@ Deno.test("onMoverPick: tap on a mover fires it and suppresses onPick", () => {
     dom.restore();
   }
 });
+
+Deno.test("zoomBy: scales the camera about its center and clamps", () => {
+  const dom = installFakeDom();
+  try {
+    const seen: number[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      drawOverlay: (_ctx, scale) => seen.push(scale),
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const base = seen.at(-1)!;
+
+    orrery.zoomBy(2);
+    dom.pumpFrame(32);
+    assertAlmostEquals(seen.at(-1)!, base * 2);
+
+    orrery.zoomBy(0.5);
+    dom.pumpFrame(48);
+    assertAlmostEquals(seen.at(-1)!, base);
+
+    orrery.zoomBy(1e9);
+    dom.pumpFrame(64);
+    assertEquals(seen.at(-1), 500);
+
+    orrery.zoomBy(1e-12);
+    dom.pumpFrame(80);
+    assertEquals(seen.at(-1), 0.01);
+
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("resetView: restores the initial whole-system framing", () => {
+  const dom = installFakeDom();
+  try {
+    const seen: number[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      drawOverlay: (_ctx, scale) => seen.push(scale),
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const base = seen.at(-1)!;
+
+    orrery.zoomBy(8);
+    dom.pumpFrame(32);
+    assert(seen.at(-1)! > base);
+
+    orrery.resetView();
+    dom.pumpFrame(48);
+    assertAlmostEquals(seen.at(-1)!, base);
+
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("resetView: no-op before a system is loaded", () => {
+  const dom = installFakeDom();
+  try {
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.resetView(); // must not throw
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});

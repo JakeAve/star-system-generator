@@ -127,6 +127,12 @@ export interface CanvasOrreryHandle {
    *  frame; `frame` fits them once then leaves the camera free. Unknown ids are
    *  skipped; an empty/all-unknown set is a no-op. */
   focus(ids: string[], mode: "lock" | "frame"): void;
+  /** Zoom about the canvas center by `factor` (>1 in, <1 out), clamped to the
+   *  same limits as wheel/pinch. Cancels an in-flight focus(). */
+  zoomBy(factor: number): void;
+  /** Snap the camera back to the whole-system framing setSystem() starts at.
+   *  No-op until a system is loaded. */
+  resetView(): void;
   /** Set the highlighted (ringed) body ids. Unknown ids are skipped. */
   setHighlight(ids: string[]): void;
   /** Draw one or more route overlays (ghost bodies + colored transfer arcs + node markers).
@@ -181,6 +187,10 @@ export function createCanvasOrrery(
   ctx.imageSmoothingEnabled = false;
 
   let cam = { x: 0, y: 0, scale: 1 };
+  const MIN_SCALE = 0.01;
+  const MAX_SCALE = 500;
+  const clampScale = (scale: number) =>
+    Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
   let animObjects: AnimObj[] = [];
   let animObjectsById: Record<string, AnimObj> = {};
   let starfield: { x: number; y: number }[] = [];
@@ -426,7 +436,7 @@ export function createCanvasOrrery(
     breakLock();
     const factor = e.deltaY < 0 ? 1.1 : 0.909;
     const before = screenToWorld(e.clientX, e.clientY);
-    cam.scale = Math.max(0.01, Math.min(500, cam.scale * factor));
+    cam.scale = clampScale(cam.scale * factor);
     const after = screenToWorld(e.clientX, e.clientY);
     cam.x += before.x - after.x;
     cam.y += before.y - after.y;
@@ -459,10 +469,7 @@ export function createCanvasOrrery(
     const pts = Object.values(touchCache);
     if (pts.length === 2 && pinchStartDist !== null && pinchMidWorld) {
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      cam.scale = Math.max(
-        0.01,
-        Math.min(500, pinchStartScale * dist / pinchStartDist),
-      );
+      cam.scale = clampScale(pinchStartScale * dist / pinchStartDist);
       const after = screenToWorld(
         (pts[0].x + pts[1].x) / 2,
         (pts[0].y + pts[1].y) / 2,
@@ -787,9 +794,8 @@ export function createCanvasOrrery(
     const maxVisualR = Math.max(...objs.map((o) => o.visualR));
     const radius = enclosingRadius(pts, center) + maxVisualR;
     const minDim = Math.min(canvas.width, canvas.height);
-    const targetScale = Math.max(
-      0.01,
-      Math.min(500, (minDim / 2) * 0.4 / Math.max(radius, 1e-6)),
+    const targetScale = clampScale(
+      (minDim / 2) * 0.4 / Math.max(radius, 1e-6),
     );
     flyState = {
       startX: cam.x,
@@ -802,6 +808,37 @@ export function createCanvasOrrery(
       progress: 0,
     };
     lockedTargets = [];
+  }
+
+  /** Frame the whole system (star-centered, outermost orbit inside the view). */
+  function fitSystem() {
+    const maxR = Math.max(
+      1,
+      ...animObjects.filter((o) => o.parentId === null && o.type !== "star")
+        .map((o) => o.a + Math.abs(o.c)),
+    );
+    cam = {
+      x: 0,
+      y: 0,
+      scale: Math.min(canvas.width, canvas.height) / 2 / maxR * 0.8,
+    };
+  }
+
+  /** Zoom about the canvas center — the button/keyboard analog of the wheel.
+   *  Cancels an in-flight focus() so an explicit zoom always wins. */
+  function zoomBy(factor: number) {
+    breakLock();
+    flyState = null;
+    // The canvas center maps to (cam.x, cam.y) at every scale, so zooming
+    // about it needs no pan correction (unlike the wheel/pinch anchors).
+    cam.scale = clampScale(cam.scale * factor);
+  }
+
+  /** Snap the camera back to the whole-system framing setSystem() starts at. */
+  function resetView() {
+    breakLock();
+    flyState = null;
+    if (animObjects.length > 0) fitSystem();
   }
 
   function setHighlight(ids: string[]) {
@@ -918,16 +955,7 @@ export function createCanvasOrrery(
     animObjects = buildAnimObjects(system);
     animObjectsById = Object.fromEntries(animObjects.map((o) => [o.id, o]));
     starfield = buildStarfield(system.seed, canvas.width, canvas.height);
-    const maxR = Math.max(
-      1,
-      ...animObjects.filter((o) => o.parentId === null && o.type !== "star")
-        .map((o) => o.a + Math.abs(o.c)),
-    );
-    cam = {
-      x: 0,
-      y: 0,
-      scale: Math.min(canvas.width, canvas.height) / 2 / maxR * 0.8,
-    };
+    fitSystem();
     rafId = requestAnimationFrame(animate);
   }
 
@@ -943,6 +971,8 @@ export function createCanvasOrrery(
       paused = false;
     },
     focus,
+    zoomBy,
+    resetView,
     setHighlight,
     setRoutes(routeViews) {
       currentRoutes = [...routeViews]; // copy so later caller mutation can't change the overlay
