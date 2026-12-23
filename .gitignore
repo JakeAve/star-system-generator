@@ -3,7 +3,9 @@ seeds/*.json
 *.md
 assets.json
 !README.md
-.claude
+.claude/*
+!.claude/skills/
+!.claude/skills/**/*.md
 .DS_Store
 .vscode
 app/*.bundle.js
