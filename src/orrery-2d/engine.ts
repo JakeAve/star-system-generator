@@ -63,7 +63,22 @@ const SPECTRAL_STAR_COLOR: Record<string, string> = {
   M: "#ff6633",
 };
 
+/** Orbit-line styling. Colors are CSS strings, so use `rgba(...)` or
+ *  `#RRGGBBAA` for transparency; `width` is in screen pixels. */
+export interface OrbitStyle {
+  /** Planet/heliocentric orbit lines. Default `#1a3a6a`. */
+  planet?: string;
+  /** Moon orbit lines. Default `#0a2a2a`. */
+  moon?: string;
+  /** Line width in screen px. Default 1. */
+  width?: number;
+  /** Set false to hide orbit lines entirely. Default true. */
+  visible?: boolean;
+}
+
 export interface CanvasOrreryOptions {
+  /** Initial orbit-line styling; change later with `setOrbitStyle()`. */
+  orbitStyle?: OrbitStyle;
   onPick?: (id: string) => void;
   onSpacePick?: (au: number, phase: number) => void;
   /** Fired when the user manually pans/zooms while the camera was locked. */
@@ -135,6 +150,8 @@ export interface CanvasOrreryHandle {
   resetView(): void;
   /** Set the highlighted (ringed) body ids. Unknown ids are skipped. */
   setHighlight(ids: string[]): void;
+  /** Restyle orbit lines (color/alpha/width/visibility). Partial: unset keys keep their current value. */
+  setOrbitStyle(style: OrbitStyle): void;
   /** Draw one or more route overlays (ghost bodies + colored transfer arcs + node markers).
    *  Replaces any current routes; pass [] to clear. */
   setRoutes(routeViews: RouteView[]): void;
@@ -195,6 +212,20 @@ export function createCanvasOrrery(
   let animObjectsById: Record<string, AnimObj> = {};
   let starfield: { x: number; y: number }[] = [];
   let highlightIds: Set<string> = new Set();
+  const orbitStyle: Required<OrbitStyle> = {
+    planet: "#1a3a6a",
+    moon: "#0a2a2a",
+    width: 1,
+    visible: true,
+  };
+  function setOrbitStyle(style: OrbitStyle) {
+    // Skip undefined: assigning it would hide the lines (visible) or be ignored
+    // by the canvas (color/width), leaving whatever was last drawn.
+    for (const [key, value] of Object.entries(style)) {
+      if (value !== undefined) Object.assign(orbitStyle, { [key]: value });
+    }
+  }
+  setOrbitStyle(opts.orbitStyle ?? {});
   let currentRoutes: RouteView[] = [];
   let hoveredRouteId: string | null = null;
   let currentSystem: SolarSystem | null = null;
@@ -563,7 +594,8 @@ export function createCanvasOrrery(
     for (const dot of starfield) ctx.fillRect(dot.x, dot.y, 1, 1);
   }
   function drawOrbits() {
-    ctx.lineWidth = 1 / cam.scale;
+    if (!orbitStyle.visible) return;
+    ctx.lineWidth = orbitStyle.width / cam.scale;
     for (const obj of animObjects) {
       if (obj.type === "star") continue;
       const parent = obj.parentId ? animObjectsById[obj.parentId] : null;
@@ -574,7 +606,7 @@ export function createCanvasOrrery(
       ctx.rotate(obj.periapsisAngle);
       ctx.beginPath();
       ctx.ellipse(-obj.c, 0, obj.a, obj.b, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = obj.parentId ? "#0a2a2a" : "#1a3a6a";
+      ctx.strokeStyle = obj.parentId ? orbitStyle.moon : orbitStyle.planet;
       ctx.stroke();
       ctx.restore();
     }
@@ -974,6 +1006,7 @@ export function createCanvasOrrery(
     zoomBy,
     resetView,
     setHighlight,
+    setOrbitStyle,
     setRoutes(routeViews) {
       currentRoutes = [...routeViews]; // copy so later caller mutation can't change the overlay
       hoveredRouteId = null;

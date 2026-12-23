@@ -8,6 +8,9 @@
 export interface RecordedCall {
   method: string;
   args: unknown[];
+  /** Context state when the call was made; undefined until first assigned. */
+  strokeStyle?: unknown;
+  lineWidth?: unknown;
 }
 
 export interface FakeDom {
@@ -27,7 +30,12 @@ function lenientProxy(calls: RecordedCall[]): Record<string | symbol, unknown> {
     get(t, prop) {
       if (prop in t) return t[prop];
       return (...args: unknown[]) => {
-        calls.push({ method: String(prop), args });
+        calls.push({
+          method: String(prop),
+          args,
+          strokeStyle: t.strokeStyle,
+          lineWidth: t.lineWidth,
+        });
         return lenientProxy(calls);
       };
     },
