@@ -107,6 +107,19 @@ The deployed site is fully client-side:
 
 ---
 
+## Publishing (JSR)
+
+The package is
+[`@jakeave/star-system-seeder`](https://jsr.io/@jakeave/star-system-seeder) on
+JSR. Merging a new `version` in `deno.json` to `main` publishes it, through
+`.github/workflows/publish.yml`, once CI passes. Merges that leave the version
+alone publish nothing.
+
+The full release steps are in
+[`.claude/skills/publish/SKILL.md`](.claude/skills/publish/SKILL.md).
+
+---
+
 ## Pages
 
 | Page                 | Purpose                                                          |
