@@ -115,7 +115,9 @@ JSR. Merging a new `version` in `deno.json` to `main` publishes it, through
 `.github/workflows/publish.yml`, once CI passes. Merges that leave the version
 alone publish nothing.
 
-The full release steps are in
+Each pull request that changes what users get includes its own version bump:
+patch for a fix, minor for a feature or, while below 1.0, a breaking change.
+Versions are never planned ahead. The full steps are in
 [`.claude/skills/publish/SKILL.md`](.claude/skills/publish/SKILL.md).
 
 ---
