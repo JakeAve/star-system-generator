@@ -436,6 +436,9 @@ Deno.test("orbitStyle: colors and width reach the canvas; unset and undefined ke
       wide[0].lineWidth as number,
       3 * (base[0].lineWidth as number),
     );
+
+    orrery.setOrbitStyle({ width: 0 });
+    assertEquals(strokes("red").length, 0);
     orrery.dispose();
   } finally {
     dom.restore();

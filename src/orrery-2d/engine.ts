@@ -70,7 +70,7 @@ export interface OrbitStyle {
   planet?: string;
   /** Moon orbit lines. Default `#0a2a2a`. */
   moon?: string;
-  /** Line width in screen px. Default 1. */
+  /** Line width in screen px. Default 1; 0 draws nothing. */
   width?: number;
   /** Set false to hide orbit lines entirely. Default true. */
   visible?: boolean;
@@ -594,7 +594,8 @@ export function createCanvasOrrery(
     for (const dot of starfield) ctx.fillRect(dot.x, dot.y, 1, 1);
   }
   function drawOrbits() {
-    if (!orbitStyle.visible) return;
+    // Canvas ignores a non-positive lineWidth and would reuse the last one.
+    if (!orbitStyle.visible || !(orbitStyle.width > 0)) return;
     ctx.lineWidth = orbitStyle.width / cam.scale;
     for (const obj of animObjects) {
       if (obj.type === "star") continue;
