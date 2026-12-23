@@ -1,67 +1,73 @@
 ---
 name: publish
-description: Use when Jake wants to publish or release this package (@jakeave/star-system-seeder) to JSR, says "publish", "release", "bump the version" or "cut 0.x.0", asks whether a merged change is live on JSR, or when a publish failed. Also read it before changing the version in deno.json.
+description: Use before opening any PR in this repo, to decide its version bump (patch, minor, major or none), and after the merge to confirm the release is live on JSR. Also use when Jake says "publish", "release" or "bump the version", asks whether a merged change is live, or when a publish failed.
 ---
 
-# Publish to JSR
+# Version and publish
 
-**Merging a new `version` in `deno.json` to `main` is the publish.** There is no
-separate publish command. On every push to `main`, CI runs, then
-`.github/workflows/publish.yml` runs `npx jsr publish` with GitHub's OIDC token.
-A version that JSR already has is skipped.
+The version follows the work. Every PR that changes what users of the package
+get carries its own bump, and merging it releases it. Don't plan version
+numbers, save changes up for a release, or write a target version in a plan.
 
-- **A release needs Jake's go-ahead**, naming the version. Approval to merge a
-  feature is not approval to release it. Never bump the version inside a feature
-  PR unless he asked for that.
-- **A release is permanent.** JSR never lets a version be replaced or reused. A
-  bad one can only be yanked, and the fix is a new version.
+**Merging a new `version` in `deno.json` to `main` is the publish.** On every
+push to `main`, CI runs, then `.github/workflows/publish.yml` runs
+`npx jsr publish` with GitHub's OIDC token. A version that JSR already has is
+skipped.
 
-## 1. What would ship
+A release is permanent: JSR never lets a version be replaced or reused. A bad
+one can only be yanked, and the fix is a new version. So approval to merge a PR
+is approval to release it, and the PR description must name the new version.
+
+## 1. Decide the bump
+
+Look at the diff against `origin/main` and take the first row that fits. Don't
+ask Jake to choose.
+
+| The diff | Bump | From 0.23.4 |
+|---|---|---|
+| Breaks users: removes or renames an export, option or method, changes a type or behavior they rely on, or changes what an existing seed generates | major, but minor while below 1.0 | 0.24.0 |
+| Adds something users can call or set | minor | 0.24.0 |
+| Changes anything else users get: a fix, performance, looks | patch | 0.23.5 |
+| Users get nothing different: tests, CI, docs, the demo app | none | 0.23.4 |
+
+Below 1.0, a caret range treats a minor as breaking (`^0.23.0` takes 0.23.1, not
+0.24.0), which is why breaking changes are a minor for now. Going to 1.0.0 is
+the one version decision that is Jake's.
+
+## 2. Bump in the same PR
+
+Edit `version` in `deno.json`, counting from the version on `origin/main`:
 
 ```bash
 git fetch -q origin
-curl -s https://jsr.io/@jakeave/star-system-seeder/meta.json | grep -o '"latest":"[^"]*"'
 git show origin/main:deno.json | grep '"version"'
-last=$(git log -1 --format=%h -G'"version":' origin/main -- deno.json)
-git log --oneline "$last"..origin/main
 ```
 
-- The two versions match: the log lists what is unreleased. Nothing listed means
-  there is nothing to publish; say so and stop.
-- `deno.json` is ahead of JSR: an earlier publish failed or is still running. Go
-  to **If it didn't publish**; don't bump again.
+If another PR merges first, `deno.json` conflicts or the number is taken. Merge
+`origin/main` and count again from the new version.
 
-## 2. Pick the version
-
-`~/Code/system-settlers` depends on this package with a caret range, and below
-1.0 a caret only accepts patches (`^0.23.0` takes 0.23.1, not 0.24.0).
-
-| Change | Bump |
-|---|---|
-| Bug fix or internal change; API and generated systems are the same | patch |
-| New API, breaking API, or any change to what a seed generates | minor |
-
-Show Jake the unreleased commits and the version you suggest, and wait for his
-yes. Skip this if he already named the version.
-
-## 3. Release PR
-
-Work in a new worktree off `origin/main`, with the branch named
-`chore/release-<version>`. Change only `version` in `deno.json`, then:
+Check that the package still publishes. This catches what the other checks
+don't, such as exported functions without explicit types:
 
 ```bash
-deno task check
-deno task test
 deno publish --dry-run --allow-dirty | tail -3   # expect "Success Dry run complete"
 ```
 
-The dry run catches what the checks don't, such as exported functions without
-explicit types. Commit as `chore: bump to <version> (<what is in it>)`, open a PR
-that lists the changes, and merge once CI is green. `main` has no required checks
-and auto-merge is off, so GitHub will not stop you merging a red PR:
+## 3. Merge once CI is green
+
+`main` has no required checks and auto-merge is off, so GitHub will not stop you
+merging a red PR:
 
 ```bash
 gh pr checks <n> --watch --fail-fast && gh pr merge <n> --squash
+```
+
+If something merged without its bump, open a PR with only the bump. This lists
+what has merged since the last one:
+
+```bash
+last=$(git log -1 --format=%h -G'"version":' origin/main -- deno.json)
+git log --oneline "$last"..origin/main
 ```
 
 ## 4. Confirm it is live
