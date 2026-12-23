@@ -368,3 +368,79 @@ Deno.test("resetView: no-op before a system is loaded", () => {
     dom.restore();
   }
 });
+
+Deno.test("setOrbitStyle: visible=false drops the orbit ellipses from each frame; visible=true restores them", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    const orbiting = system.objects.length +
+      system.objects.reduce((n, o) => n + (o.moons?.length ?? 0), 0);
+    const frameEllipses = (t: number) => {
+      const before = dom.calls.length;
+      dom.pumpFrame(t);
+      return dom.calls.slice(before).filter((c) => c.method === "ellipse")
+        .length;
+    };
+    dom.pumpFrame(0); // seeds lastTime only
+    const shown = frameEllipses(16);
+    orrery.setOrbitStyle({ visible: false });
+    const hidden = frameEllipses(32);
+    assertEquals(shown - hidden, orbiting);
+    orrery.setOrbitStyle({ visible: true });
+    assertEquals(frameEllipses(48), shown);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("orbitStyle: colors and width reach the canvas; unset and undefined keys keep their value", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planets = system.objects.length;
+    const moons = system.objects.reduce(
+      (n, o) => n + (o.moons?.length ?? 0),
+      0,
+    );
+    assert(planets > 0 && moons > 0);
+    const orrery = createCanvasOrrery(dom.container, {
+      orbitStyle: { planet: "red", moon: undefined },
+    });
+    orrery.setSystem(system);
+    dom.pumpFrame(0); // seeds lastTime only
+    let time = 0;
+    const strokes = (color: string) => {
+      const before = dom.calls.length;
+      dom.pumpFrame(time += 16);
+      return dom.calls.slice(before).filter((c) =>
+        c.method === "stroke" && c.strokeStyle === color
+      );
+    };
+    const base = strokes("red");
+    assertEquals(base.length, planets);
+    assertEquals(strokes("#0a2a2a").length, moons);
+
+    orrery.setOrbitStyle({
+      planet: undefined,
+      moon: "lime",
+      width: 3,
+      visible: undefined,
+    });
+    const wide = strokes("red");
+    assertEquals(wide.length, planets);
+    assertEquals(strokes("lime").length, moons);
+    assertAlmostEquals(
+      wide[0].lineWidth as number,
+      3 * (base[0].lineWidth as number),
+    );
+
+    orrery.setOrbitStyle({ width: 0 });
+    assertEquals(strokes("red").length, 0);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
