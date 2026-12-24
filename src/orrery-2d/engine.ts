@@ -64,7 +64,8 @@ export interface CanvasOrreryOptions {
   orbitStyle?: OrbitStyle;
   onPick?: (id: string) => void;
   onSpacePick?: (au: number, phase: number) => void;
-  /** Fired when the user manually pans/zooms while the camera was locked. */
+  /** Fired when a camera lock ends without the caller asking: the user
+   *  pans/zooms, or a `setSystem()` swap removes every locked body. */
   onLockBreak?: () => void;
   /** Fired when the user taps a route leg or node (takes precedence over onPick). */
   onRoutePick?: (target: RoutePickTarget) => void;
@@ -104,9 +105,10 @@ interface AnimObj {
 export interface CanvasOrreryHandle {
   /** Load a system, or swap the body set of the one already loaded. A swap
    *  keeps camera, clock, pause, time scale, orbit style, routes, highlight
-   *  and locks (highlight and lock ids that are gone are dropped), so call
-   *  `resetView()` and `setElapsedDays(0)` for a fresh start. The first load
-   *  fits the whole system; `null` clears everything. */
+   *  and locks; highlight and lock ids that are gone are dropped. For a fresh
+   *  start call `resetView()`, `setElapsedDays(0)`, `resume()`,
+   *  `setTimeScale(1)`, `setHighlight([])` and `setRoutes([])`. The first
+   *  load fits the whole system; `null` clears everything. */
   setSystem(system: SolarSystem | null): void;
   setTimeScale(scale: number): void;
   pause(): void;
