@@ -175,6 +175,8 @@ export function createCanvasOrrery(
   setOrbitStyle(opts.orbitStyle ?? {});
   let currentRoutes: RouteView[] = [];
   let hoveredRouteId: string | null = null;
+  // Marching-chevron animation: subtle directional flow along route legs.
+  // Tunables — spacing/size are screen px (divided by scale); speed is spacings/sec.
   const CHEVRON_SPACING_PX = 46;
   const CHEVRON_ARM_PX = 5;
   const CHEVRON_SPEED = 0.5; // ~23 px/sec of flow at this spacing — deliberately gentle
