@@ -1,7 +1,6 @@
 // src/travel/movers.ts — position-over-time for game entities (stations,
 // future probes). A mover derives its position from an anchor + the clock;
-// this is the single source of truth the orrery's setMovers rendering and
-// any consumer-side logic must share.
+// this is the single source of truth a consumer uses to draw or hit-test one.
 import type { CelestialObject, SolarSystem } from "../core/types.ts";
 import { ObjectType } from "../core/types.ts";
 import { eccentricAngleAtTime, orbitPosition } from "../core/kinematics.ts";
