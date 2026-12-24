@@ -2,6 +2,7 @@ import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
 import { createCanvasOrrery } from "./engine.ts";
 import { installFakeDom } from "./testing/fake-dom.ts";
 import { generateSolarSystem } from "../core/generator.ts";
+import { AU_SCALE } from "../core/kinematics.ts";
 
 Deno.test("createCanvasOrrery is a factory function", () => {
   assertEquals(typeof createCanvasOrrery, "function");
@@ -18,7 +19,7 @@ Deno.test("createCanvasOrrery throws clearly when given no container", () => {
   assertEquals(threw, true);
 });
 
-Deno.test("getObjectWorldPos: star at origin, planet non-null, unknown id null", () => {
+Deno.test("getObjectPosAu: star at origin, planet non-null, unknown id null", () => {
   const dom = installFakeDom();
   try {
     const system = generateSolarSystem({ seed: 1 });
@@ -26,23 +27,23 @@ Deno.test("getObjectWorldPos: star at origin, planet non-null, unknown id null",
     orrery.setSystem(system);
     dom.pumpFrame(0);
     dom.pumpFrame(16); // first pump only seeds lastTime; second updates positions
-    assertEquals(orrery.getObjectWorldPos(system.star.id), { x: 0, y: 0 });
-    const planetPos = orrery.getObjectWorldPos(system.objects[0].id);
+    assertEquals(orrery.getObjectPosAu(system.star.id), { x: 0, y: 0 });
+    const planetPos = orrery.getObjectPosAu(system.objects[0].id);
     if (!planetPos) throw new Error("expected a position for a known planet");
     assert(Math.hypot(planetPos.x, planetPos.y) > 0);
-    assertEquals(orrery.getObjectWorldPos("no-such-id"), null);
+    assertEquals(orrery.getObjectPosAu("no-such-id"), null);
     orrery.dispose();
   } finally {
     dom.restore();
   }
 });
 
-Deno.test("drawOverlay: called each frame with the camera scale, after the world render", () => {
+Deno.test("drawOverlay: called once per frame with the zoom as px per AU", () => {
   const dom = installFakeDom();
   try {
     const seen: number[] = [];
     const orrery = createCanvasOrrery(dom.container, {
-      drawOverlay: (_ctx, scale) => seen.push(scale),
+      drawOverlay: (_ctx, frame) => seen.push(frame.pxPerAu),
     });
     orrery.setSystem(generateSolarSystem({ seed: 1 }));
     dom.pumpFrame(0);
@@ -93,11 +94,11 @@ Deno.test("setElapsedDays: snaps the sim clock; getCurrentDay reflects it; posit
     dom.pumpFrame(0);
     orrery.pause();
     const planet = system.objects[0];
-    const before = orrery.getObjectWorldPos(planet.id)!;
+    const before = orrery.getObjectPosAu(planet.id)!;
     orrery.setElapsedDays(planet.orbitPeriod / 2); // half an orbit
     dom.pumpFrame(16);
     assertAlmostEquals(orrery.getCurrentDay(), planet.orbitPeriod / 2, 1e-9);
-    const after = orrery.getObjectWorldPos(planet.id)!;
+    const after = orrery.getObjectPosAu(planet.id)!;
     // Half an orbit later the planet must have moved.
     assert(Math.hypot(after.x - before.x, after.y - before.y) > 0.001);
   } finally {
@@ -110,7 +111,7 @@ Deno.test("zoomBy: scales the camera about its center and clamps", () => {
   try {
     const seen: number[] = [];
     const orrery = createCanvasOrrery(dom.container, {
-      drawOverlay: (_ctx, scale) => seen.push(scale),
+      drawOverlay: (_ctx, frame) => seen.push(frame.pxPerAu),
     });
     orrery.setSystem(generateSolarSystem({ seed: 1 }));
     dom.pumpFrame(0);
@@ -127,11 +128,11 @@ Deno.test("zoomBy: scales the camera about its center and clamps", () => {
 
     orrery.zoomBy(1e9);
     dom.pumpFrame(64);
-    assertEquals(seen.at(-1), 500);
+    assertEquals(seen.at(-1), 500 * AU_SCALE);
 
     orrery.zoomBy(1e-12);
     dom.pumpFrame(80);
-    assertEquals(seen.at(-1), 0.01);
+    assertEquals(seen.at(-1), 0.01 * AU_SCALE);
 
     orrery.dispose();
   } finally {
@@ -144,7 +145,7 @@ Deno.test("resetView: restores the initial whole-system framing", () => {
   try {
     const seen: number[] = [];
     const orrery = createCanvasOrrery(dom.container, {
-      drawOverlay: (_ctx, scale) => seen.push(scale),
+      drawOverlay: (_ctx, frame) => seen.push(frame.pxPerAu),
     });
     orrery.setSystem(generateSolarSystem({ seed: 1 }));
     dom.pumpFrame(0);
@@ -285,8 +286,8 @@ Deno.test("setSystem swap: keeps camera, day, pause and time scale, and the loop
 
     orrery.setSystem({ ...system, objects: system.objects.slice(1) });
     // Positions come from the current clock straight away, not next frame.
-    assertEquals(orrery.getObjectWorldPos(removed.id), null);
-    const pos = orrery.getObjectWorldPos(kept.id)!;
+    assertEquals(orrery.getObjectPosAu(removed.id), null);
+    const pos = orrery.getObjectPosAu(kept.id)!;
     assert(Math.hypot(pos.x, pos.y) > 0);
 
     dom.pumpFrame(32);
@@ -345,9 +346,9 @@ Deno.test("setSystem swap: a lock set mid-fly tracks the surviving body; onLockB
     // Frame delta clamps at 0.1s, so the 1.5s fly needs 15+ frames.
     for (let i = 1; i <= 20; i++) dom.pumpFrame(i * 100);
     const cam = lastCamera(dom);
-    const pos = orrery.getObjectWorldPos(target.id)!;
-    assertAlmostEquals(cam.x, pos.x);
-    assertAlmostEquals(cam.y, pos.y);
+    const pos = orrery.getObjectPosAu(target.id)!;
+    assertAlmostEquals(cam.x, pos.x * AU_SCALE); // camera is in world units
+    assertAlmostEquals(cam.y, pos.y * AU_SCALE);
     assertEquals(lockBreaks, 0);
 
     orrery.setSystem({ ...system, objects: [system.objects[0]] });
@@ -375,7 +376,7 @@ Deno.test("setSystem: null clears everything, and the next load fits the whole s
 
     orrery.setSystem(null);
     assertEquals(orrery.getCurrentDay(), 0);
-    assertEquals(orrery.getObjectWorldPos(system.star.id), null);
+    assertEquals(orrery.getObjectPosAu(system.star.id), null);
     assertEquals(dom.calls.at(-1)!.method, "fillText");
     const idle = dom.calls.length;
     dom.pumpFrame(32);
@@ -396,6 +397,183 @@ Deno.test("setSystem: null clears everything, and the next load fits the whole s
       starfield.filter((c) => c.method === "fillRect").length,
       251, // background + 250 stars
     );
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("draw hooks: each frame draws orbits, underlay, bodies, then overlay last", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const marks: Record<string, number> = {};
+    const orrery = createCanvasOrrery(dom.container, {
+      orbitStyle: { planet: "red", moon: "lime" },
+      drawUnderlay: () => marks.underlay = dom.calls.length,
+      drawOverlay: () => marks.overlay = dom.calls.length,
+    });
+    orrery.setSystem(system);
+    orrery.setHighlight([system.objects[0].id]);
+    dom.pumpFrame(0); // seeds lastTime only
+    const from = dom.calls.length;
+    dom.pumpFrame(16);
+    const strokes = (color: string) =>
+      dom.calls.flatMap((c, i) =>
+        i >= from && c.method === "stroke" && c.strokeStyle === color ? [i] : []
+      );
+    const orbits = [...strokes("red"), ...strokes("lime")];
+    const [ring] = strokes("#7fdfff"); // highlight ring, drawn with the bodies
+    assert(orbits.length > 0 && ring !== undefined);
+    assert(Math.max(...orbits) < marks.underlay);
+    assert(marks.underlay < ring);
+    assert(ring < marks.overlay);
+    // Nothing is drawn after the overlay: only its restore() follows.
+    assertEquals(
+      dom.calls.slice(marks.overlay).map((c) => c.method),
+      ["restore"],
+    );
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("draw hooks: frame.day is the engine clock, running or paused; width and height are the canvas size", () => {
+  const dom = installFakeDom();
+  try {
+    const days: number[] = [];
+    const hook = (_ctx: unknown, frame: { day: number }) => {
+      assertEquals(frame.day, orrery.getCurrentDay());
+      days.push(frame.day);
+    };
+    const orrery = createCanvasOrrery(dom.container, {
+      drawUnderlay: (ctx, frame) => {
+        hook(ctx, frame);
+        assertEquals([frame.width, frame.height], [800, 600]);
+      },
+      drawOverlay: hook,
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    orrery.setTimeScale(10);
+    dom.pumpFrame(0);
+    dom.pumpFrame(50);
+    dom.pumpFrame(100);
+    assertEquals(days.length, 4); // two hooks, two drawn frames
+    assertEquals(days[0], days[1]); // both hooks see the same day
+    assertAlmostEquals(days[0], 0.5);
+    assertAlmostEquals(days[2], 1);
+    orrery.pause();
+    orrery.setElapsedDays(42);
+    dom.pumpFrame(150);
+    assertEquals(days.slice(4), [42, 42]);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("draw hooks: the context maps AU to the canvas point where the engine draws a body", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects[0];
+    const marks: number[] = [];
+    const mark = () => marks.push(dom.calls.length);
+    const orrery = createCanvasOrrery(dom.container, {
+      drawUnderlay: mark,
+      drawOverlay: mark,
+    });
+    orrery.setSystem(system);
+    orrery.setHighlight([planet.id]);
+    orrery.setElapsedDays(planet.orbitPeriod / 3);
+    orrery.pause();
+    dom.pumpFrame(0);
+    // Off-centre and zoomed, so a wrong origin or scale cannot pass.
+    orrery.zoomBy(2.5);
+    dom.listeners.get("mousedown")!({ clientX: 400, clientY: 300 });
+    dom.listeners.get("mousemove")!({ clientX: 470, clientY: 260 });
+    dom.listeners.get("mouseup")!({ clientX: 470, clientY: 260 });
+    const from = dom.calls.length;
+    dom.pumpFrame(16);
+
+    const argsBefore = (method: string, index: number) =>
+      dom.calls.slice(0, index).findLast((c) => c.method === method)!
+        .args as number[];
+    // Where the engine put the body: its own transform, then the translate to
+    // the body that precedes the highlight ring.
+    const ring = dom.calls.findIndex((c, i) =>
+      i >= from && c.method === "stroke" && c.strokeStyle === "#7fdfff"
+    );
+    const [a, , , d, e, f] = argsBefore("setTransform", ring);
+    const [worldX, worldY] = argsBefore("translate", ring);
+    const drawn = { x: a * worldX + e, y: d * worldY + f };
+
+    const au = orrery.getObjectPosAu(planet.id)!;
+    assertAlmostEquals(Math.hypot(au.x, au.y), planet.orbitRadius, 0.5);
+    assertEquals(marks.length, 2);
+    for (const index of marks) {
+      // Each hook's matrix, as recorded: setTransform then scale.
+      const [ha, , , hd, he, hf] = argsBefore("setTransform", index);
+      const [sx, sy] = argsBefore("scale", index);
+      assertAlmostEquals(ha * sx * au.x + he, drawn.x, 1e-6);
+      assertAlmostEquals(hd * sy * au.y + hf, drawn.y, 1e-6);
+    }
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("draw hooks: frame.pxPerAu follows zoomBy", () => {
+  const dom = installFakeDom();
+  try {
+    const seen: number[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      drawUnderlay: (_ctx, frame) => seen.push(frame.pxPerAu),
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    orrery.zoomBy(4);
+    dom.pumpFrame(32);
+    assert(seen[0] > 0);
+    assertAlmostEquals(seen[1], seen[0] * 4);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("draw hooks: styling set in one hook is gone once it returns", () => {
+  const dom = installFakeDom();
+  try {
+    // lineDashOffset: a property the engine never sets itself.
+    const seen: unknown[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      drawUnderlay: (ctx) => {
+        seen.push(ctx.lineDashOffset);
+        ctx.lineDashOffset = 7;
+        ctx.fillStyle = "hotpink";
+      },
+      drawOverlay: (ctx) => {
+        seen.push(ctx.lineDashOffset, ctx.fillStyle === "hotpink");
+        ctx.lineDashOffset = 9;
+      },
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    dom.pumpFrame(32);
+    // The fake context returns a recorder function for a property never set.
+    assertEquals(seen.map((v) => typeof v === "function" ? "unset" : v), [
+      "unset",
+      "unset",
+      false,
+      "unset",
+      "unset",
+      false,
+    ]);
     orrery.dispose();
   } finally {
     dom.restore();

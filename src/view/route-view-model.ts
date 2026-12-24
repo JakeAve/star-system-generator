@@ -2,7 +2,7 @@
 // No Three.js, no DOM. Engines consume this and render in their own space.
 
 import type { SolarSystem } from "../core/types.ts";
-import { AU_SCALE, MOON_ORBIT_SCALE } from "../core/kinematics.ts";
+import { AU_SCALE } from "../core/kinematics.ts";
 import type { Route, RouteNodeKind, RouteRole } from "../travel/types.ts";
 import { EndState } from "../travel/types.ts";
 import { getBestRoutes } from "../travel/index.ts";
@@ -226,10 +226,8 @@ function bodyAt(system: SolarSystem, day: number): Map<string, ViewBody> {
 }
 
 /**
- * Sample a transfer conic from nu1 to nu2 into a world-unit polyline. `auToWorld` is the
- * world-units-per-AU factor for the leg's frame: heliocentric legs use AU_SCALE, while
- * planetocentric (moon) legs use AU_SCALE * MOON_ORBIT_SCALE to match how buildViewModel
- * scales moon orbits — so the arc stays aligned with the moon node/ghost positions.
+ * Sample a transfer conic from nu1 to nu2 into a world-unit polyline. `centralWorld`
+ * is the leg's central body in world units (the star, or a planet for moon legs).
  */
 function sampleArc(
   transfer: {
@@ -240,7 +238,6 @@ function sampleArc(
     nu2: number;
   },
   centralWorld: { x: number; y: number },
-  auToWorld: number,
 ): { x: number; y: number }[] {
   const { a, e, argPeriapsis, nu1, nu2 } = transfer;
   const cosw = Math.cos(argPeriapsis);
@@ -258,8 +255,8 @@ function sampleArc(
     const xAu = xp * cosw - yp * sinw;
     const yAu = xp * sinw + yp * cosw;
     pts.push({
-      x: centralWorld.x + xAu * auToWorld,
-      y: centralWorld.y + yAu * auToWorld,
+      x: centralWorld.x + xAu * AU_SCALE,
+      y: centralWorld.y + yAu * AU_SCALE,
     });
   }
   return pts;
@@ -288,7 +285,6 @@ export function buildRouteViewModel(
         centralWorld = { x: central.position.x, y: central.position.y };
       }
     }
-    const auToWorld = heliocentric ? AU_SCALE : AU_SCALE * MOON_ORBIT_SCALE;
     return {
       centralBodyId: leg.centralBodyId,
       fromBodyId: leg.fromBodyId,
@@ -298,7 +294,7 @@ export function buildRouteViewModel(
       timeOfFlight: leg.timeOfFlight,
       deltaV: leg.deltaV,
       transfer: leg.transfer,
-      points: sampleArc(leg.transfer, centralWorld, auToWorld),
+      points: sampleArc(leg.transfer, centralWorld),
     };
   });
 

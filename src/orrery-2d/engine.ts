@@ -80,9 +80,28 @@ export interface CanvasOrreryOptions {
     screenX: number,
     screenY: number,
   ) => void;
-  /** Called after each frame's world-space render with the same ctx/transform.
-   *  `scale` is the current camera scale, for screen-constant line widths. */
-  drawOverlay?: (ctx: CanvasRenderingContext2D, scale: number) => void;
+  /** Draw under the bodies: called each frame after the orbit lines and before
+   *  the bodies. The context is in heliocentric AU with the star at the origin,
+   *  so `(1, 0)` is 1 AU from the star along +x. Styling set here is discarded
+   *  when the hook returns. */
+  drawUnderlay?: (ctx: CanvasRenderingContext2D, frame: FrameInfo) => void;
+  /** Draw on top of everything: called last each frame. Same context as
+   *  `drawUnderlay`: heliocentric AU, star at the origin, styling discarded on
+   *  return. */
+  drawOverlay?: (ctx: CanvasRenderingContext2D, frame: FrameInfo) => void;
+}
+
+/** What a draw hook is told about the frame being drawn. */
+export interface FrameInfo {
+  /** The engine's clock for this frame, in days. Bodies are drawn at this day. */
+  day: number;
+  /** Canvas px per AU at the current zoom. Hooks draw in AU, so a line that
+   *  should stay 1.5 px wide is `1.5 / frame.pxPerAu`. */
+  pxPerAu: number;
+  /** Canvas width in px. */
+  width: number;
+  /** Canvas height in px. */
+  height: number;
 }
 
 interface AnimObj {
@@ -136,9 +155,9 @@ export interface CanvasOrreryHandle {
   getCurrentDay(): number;
   /** Snap the simulation clock to an exact day. Positions update next frame. */
   setElapsedDays(days: number): void;
-  /** Current-frame world position (world units, camera-independent) of a body,
-   *  or null if the id is unknown. */
-  getObjectWorldPos(id: string): { x: number; y: number } | null;
+  /** Where a body is on the current frame, in heliocentric AU (star at the
+   *  origin, camera-independent), or null if the id is unknown. */
+  getObjectPosAu(id: string): { x: number; y: number } | null;
   dispose(): void;
 }
 
@@ -626,7 +645,7 @@ export function createCanvasOrrery(
       a.orbitRadius - b.orbitRadius
     );
     for (const obj of sorted) {
-      const p = orbitParams(obj.orbitRadius, obj.eccentricity, false);
+      const p = orbitParams(obj.orbitRadius, obj.eccentricity);
       objs.push({
         id: obj.id,
         type: obj.type,
@@ -644,7 +663,7 @@ export function createCanvasOrrery(
         visualR: visualRadius(obj.radius),
       });
       for (const moon of obj.moons ?? []) {
-        const mp = orbitParams(moon.orbitRadius, moon.eccentricity, true);
+        const mp = orbitParams(moon.orbitRadius, moon.eccentricity);
         objs.push({
           id: moon.id,
           type: moon.type,
@@ -787,12 +806,26 @@ export function createCanvasOrrery(
     drawStarfield();
     applyTransform();
     drawOrbits();
+    runHook(opts.drawUnderlay);
     drawBodies();
     drawRoute();
-    if (opts.drawOverlay) {
-      applyTransform();
-      opts.drawOverlay(ctx, cam.scale);
-    }
+    runHook(opts.drawOverlay);
+  }
+
+  /** Call a consumer draw hook with the context in AU; the engine itself
+   *  draws in world units (AU_SCALE per AU). */
+  function runHook(hook: CanvasOrreryOptions["drawOverlay"]) {
+    if (!hook) return;
+    ctx.save();
+    applyTransform();
+    ctx.scale(AU_SCALE, AU_SCALE);
+    hook(ctx, {
+      day: elapsedDays,
+      pxPerAu: cam.scale * AU_SCALE,
+      width: canvas.width,
+      height: canvas.height,
+    });
+    ctx.restore();
   }
 
   function clearScene() {
@@ -901,9 +934,9 @@ export function createCanvasOrrery(
     setElapsedDays(days) {
       elapsedDays = days;
     },
-    getObjectWorldPos(id) {
+    getObjectPosAu(id) {
       const o = animObjectsById[id];
-      return o ? { x: o.worldX, y: o.worldY } : null;
+      return o ? { x: o.worldX / AU_SCALE, y: o.worldY / AU_SCALE } : null;
     },
     dispose() {
       clearScene();

@@ -2,10 +2,8 @@
 // Output coordinates are in the orbital plane as {x, y}; engines map to their
 // own space (3D: x→x, y→z; 2D: x→x, y→y).
 
-/** Three.js / canvas world units per 1 AU (planet orbits). */
+/** Three.js / canvas world units per 1 AU (planet and moon orbits). */
 export const AU_SCALE = 100;
-/** Multiplier applied on top of AU_SCALE for moon orbits. */
-export const MOON_ORBIT_SCALE = 1;
 /** log-radius visual scale factor. */
 export const BODY_SCALE = 0.025;
 /** Floor so zero-radius bodies still render as a visible dot. */
@@ -25,10 +23,8 @@ export interface OrbitParams {
 export function orbitParams(
   orbitRadius: number,
   eccentricity: number,
-  isMoon: boolean,
 ): OrbitParams {
-  const scale = isMoon ? AU_SCALE * MOON_ORBIT_SCALE : AU_SCALE;
-  const a = orbitRadius * scale;
+  const a = orbitRadius * AU_SCALE;
   const e = Math.min(Math.max(eccentricity ?? 0, 0), 0.999);
   const b = a * Math.sqrt(1 - e * e);
   const c = a * e;
