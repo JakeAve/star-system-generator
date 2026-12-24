@@ -2,7 +2,8 @@
  * Minimal DOM/canvas stand-ins so createCanvasOrrery can run under `deno test`.
  * The 2D context is a lenient recording proxy: every method call is appended to
  * `calls` and returns another lenient proxy (so gradient builders etc. chain);
- * property writes are stored and read back. requestAnimationFrame is queued —
+ * property writes are stored and read back, and save()/restore() snapshot and
+ * put back those properties like a real context. requestAnimationFrame is queued —
  * tests advance the render loop explicitly with pumpFrame().
  */
 export interface RecordedCall {
@@ -26,10 +27,16 @@ export interface FakeDom {
 
 function lenientProxy(calls: RecordedCall[]): Record<string | symbol, unknown> {
   const target: Record<string | symbol, unknown> = {};
+  const saved: Record<string | symbol, unknown>[] = [];
   return new Proxy(target, {
     get(t, prop) {
       if (prop in t) return t[prop];
       return (...args: unknown[]) => {
+        if (prop === "save") saved.push({ ...t });
+        if (prop === "restore" && saved.length > 0) {
+          for (const key of Reflect.ownKeys(t)) delete t[key];
+          Object.assign(t, saved.pop());
+        }
         calls.push({
           method: String(prop),
           args,

@@ -10,22 +10,16 @@ import {
 } from "./kinematics.ts";
 
 Deno.test("orbitParams: circular orbit has b == a and c == 0", () => {
-  const { a, b, c } = orbitParams(1, 0, false);
+  const { a, b, c } = orbitParams(1, 0);
   assertEquals(a, AU_SCALE);
   assertEquals(b, AU_SCALE);
   assertEquals(c, 0);
 });
 
 Deno.test("orbitParams: eccentric orbit shrinks b and offsets c", () => {
-  const { a, b, c } = orbitParams(1, 0.5, false);
+  const { a, b, c } = orbitParams(1, 0.5);
   assertAlmostEquals(b, a * Math.sqrt(1 - 0.25));
   assertAlmostEquals(c, a * 0.5);
-});
-
-Deno.test("orbitParams: moon uses moon scale", () => {
-  const planet = orbitParams(1, 0, false);
-  const moon = orbitParams(1, 0, true);
-  assertEquals(moon.a, planet.a);
 });
 
 Deno.test("orbitPosition: angle 0 sits at periapsis (a-c, 0)", () => {
@@ -49,7 +43,7 @@ Deno.test("orbitPosition: periapsisAngle rotates the orbit about the focus", () 
 
 Deno.test("orbital motion: closer AND faster at periapsis than apoapsis (Kepler's 2nd law)", () => {
   const e = 0.6;
-  const { a, b, c } = orbitParams(1, e, false);
+  const { a, b, c } = orbitParams(1, e);
   const period = 100;
   const dt = 0.5;
   // orbitalPhase 0 → mean anomaly 0 → E=0 → periapsis at t=0; apoapsis at half a period.

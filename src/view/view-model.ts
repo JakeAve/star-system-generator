@@ -30,10 +30,9 @@ export interface ViewBody {
 function flatten(
   obj: CelestialObject,
   parentId: string | null,
-  isMoon: boolean,
   out: ViewBody[],
 ): void {
-  const { a, b, c } = orbitParams(obj.orbitRadius, obj.eccentricity, isMoon);
+  const { a, b, c } = orbitParams(obj.orbitRadius, obj.eccentricity);
   out.push({
     id: obj.id,
     name: obj.name,
@@ -44,7 +43,7 @@ function flatten(
     visualR: visualRadius(obj.radius),
     data: obj,
   });
-  for (const moon of obj.moons ?? []) flatten(moon, obj.id, true, out);
+  for (const moon of obj.moons ?? []) flatten(moon, obj.id, out);
 }
 
 /** Build the time-resolved view-model for a system at `elapsedDays`. */
@@ -68,7 +67,7 @@ export function buildViewModel(
   const sorted = [...system.objects].sort((a, b) =>
     a.orbitRadius - b.orbitRadius
   );
-  for (const obj of sorted) flatten(obj, null, false, bodies);
+  for (const obj of sorted) flatten(obj, null, bodies);
 
   // Resolve positions parent-before-child (parents precede their moons in `bodies`).
   const byId: Record<string, ViewBody> = {};

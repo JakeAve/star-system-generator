@@ -113,7 +113,7 @@ Deno.test("buildViewModel: eccentric body placed by Kepler solve at t=0", () => 
   const e = 0.5, phase = 0.25;
   const vm = buildViewModel(singlePlanetSystem(e, phase), 0);
   const planet = vm.find((b) => b.id === "p1")!;
-  const { a, b, c } = orbitParams(1, e, false);
+  const { a, b, c } = orbitParams(1, e);
   const E = solveKepler(phase * Math.PI * 2, e);
   const expected = orbitPosition(a, b, c, E, 0);
   assertAlmostEquals(planet.position.x, expected.x, 1e-9);
