@@ -2,7 +2,7 @@
 import type { CelestialObject, SolarSystem } from "../core/types.ts";
 import { ObjectType } from "../core/types.ts";
 import type { OrbitResult, OrbitUnavailable } from "../orbit/types.ts";
-import { eccentricAngleAtTime, orbitPosition } from "../core/kinematics.ts";
+import { positionOnOrbit } from "../core/kinematics.ts";
 import {
   balanceBoxes,
   dedupeRoutes,
@@ -714,7 +714,21 @@ export function lagrangePointGeometry(
   }
 }
 
-interface LagrangeOrbit {
+/** What `parent` orbits: its planet for a moon, else the star. */
+function centralOf(
+  system: SolarSystem,
+  parent: CelestialObject,
+): CelestialObject {
+  const central = parent.type === ObjectType.Moon
+    ? flatten(system).get(parent.parentId!)?.obj
+    : system.star;
+  if (!central) {
+    throw new Error("lagrangeOrbit: could not resolve the central body");
+  }
+  return central;
+}
+
+export interface LagrangeOrbit {
   central: CelestialObject;
   isMoonParent: boolean;
   orbitRadiusAu: number;
@@ -733,19 +747,13 @@ interface LagrangeOrbit {
  * The period is the PARENT's — L-points co-rotate with their parent; do not
  * apply Kepler's third law at the scaled radius.
  */
-function lagrangeOrbit(
-  system: SolarSystem,
+export function lagrangeOrbit(
   parent: CelestialObject,
+  central: CelestialObject,
   point: LagrangePoint,
 ): LagrangeOrbit {
   if (parent.type === ObjectType.Star) {
     throw new Error("lagrangeOrbit: a star has no Lagrange points");
-  }
-  const central = parent.type === ObjectType.Moon
-    ? flatten(system).get(parent.parentId!)?.obj
-    : system.star;
-  if (!central) {
-    throw new Error("lagrangeOrbit: could not resolve the central body");
   }
   const mu = massRatio(parent, central);
   const { radiusFactor, phaseOffset } = lagrangePointGeometry(point, mu);
@@ -802,22 +810,17 @@ export function lagrangePointStates(
   if (!entry) throw new Error(`lagrangePointStates: unknown body: ${bodyId}`);
   const parent = entry.obj;
   if (parent.type === ObjectType.Star) return [];
+  const central = centralOf(system, parent);
   return LAGRANGE_POINTS.map((point) => {
-    const o = lagrangeOrbit(system, parent, point);
+    const o = lagrangeOrbit(parent, central, point);
     const sign = o.retrograde ? -1 : 1;
     const phase =
       ((o.orbitalPhase + sign * (atDay / o.orbitPeriodDays)) % 1 + 1) % 1;
     const a = o.orbitRadiusAu;
-    const e = Math.min(Math.max(o.eccentricity, 0), 0.999);
-    const b = a * Math.sqrt(1 - e * e);
-    const E = eccentricAngleAtTime(
-      o.orbitalPhase * 2 * Math.PI,
-      o.orbitPeriodDays,
+    const pos = positionOnOrbit(
+      { ...o, orbitRadius: a, orbitPeriod: o.orbitPeriodDays },
       atDay,
-      e,
-      o.retrograde,
     );
-    const pos = orbitPosition(a, b, a * e, E, o.periapsisAngle);
     return { point, bodyId, orbitRadiusAu: a, phase, x: pos.x, y: pos.y };
   });
 }
@@ -846,7 +849,7 @@ export function lagrangeWaypoint(
       "lagrangeWaypoint: a star has no Lagrange points to anchor to",
     );
   }
-  const o = lagrangeOrbit(system, parent, point);
+  const o = lagrangeOrbit(parent, centralOf(system, parent), point);
   if (o.isMoonParent) {
     // Planetocentric: co-orbital appendage routing is free-phase, so the phase
     // offset is not carried (L3's 180° is dropped); only the radius offset is.

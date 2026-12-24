@@ -104,6 +104,47 @@ export function eccentricAngleAtTime(
   );
 }
 
+/** A Kepler orbit around a focus: the fields a body carries in a system. */
+export interface KeplerOrbit {
+  /** semi-major axis, in any length unit */
+  orbitRadius: number;
+  eccentricity: number;
+  /** radians */
+  periapsisAngle: number;
+  /** 0..1 mean-anomaly fraction at day 0 */
+  orbitalPhase: number;
+  /** days */
+  orbitPeriod: number;
+  retrograde: boolean;
+}
+
+/**
+ * Position on a Kepler orbit at a day, relative to its focus, in the unit of
+ * `orbitRadius`. The one place a day becomes a position. Missing or zero
+ * fields in old data fall back (period 1, the rest 0) so the result is finite.
+ */
+export function positionOnOrbit(
+  o: KeplerOrbit,
+  day: number,
+): { x: number; y: number } {
+  const a = o.orbitRadius;
+  const e = Math.min(Math.max(o.eccentricity ?? 0, 0), 0.999);
+  const E = eccentricAngleAtTime(
+    (o.orbitalPhase ?? 0) * 2 * Math.PI,
+    o.orbitPeriod || 1,
+    day,
+    e,
+    o.retrograde,
+  );
+  return orbitPosition(
+    a,
+    a * Math.sqrt(1 - e * e),
+    a * e,
+    E,
+    o.periapsisAngle ?? 0,
+  );
+}
+
 export function visualRadius(r: number): number {
   return Math.max(MIN_VISUAL_RADIUS, Math.log1p(r) * BODY_SCALE);
 }

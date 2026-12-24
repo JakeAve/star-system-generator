@@ -4,6 +4,20 @@ import { type FakeDom, installFakeDom } from "./testing/fake-dom.ts";
 import type { RouteView } from "../view/route-view-model.ts";
 import { generateSolarSystem } from "../core/generator.ts";
 import { AU_SCALE } from "../core/kinematics.ts";
+import { createEphemeris } from "../travel/ephemeris.ts";
+import type { SolarSystem } from "../core/types.ts";
+
+/** Where the ephemeris puts a body on the engine's current day, in AU. */
+function posAu(
+  orrery: { getCurrentDay(): number },
+  system: SolarSystem,
+  id: string,
+) {
+  return createEphemeris(system).at(
+    { kind: "body", id },
+    orrery.getCurrentDay(),
+  );
+}
 
 Deno.test("createCanvasOrrery is a factory function", () => {
   assertEquals(typeof createCanvasOrrery, "function");
@@ -20,19 +34,29 @@ Deno.test("createCanvasOrrery throws clearly when given no container", () => {
   assertEquals(threw, true);
 });
 
-Deno.test("getObjectPosAu: star at origin, planet non-null, unknown id null", () => {
+Deno.test("bodies are where createEphemeris puts them: a tap there hits the star, a planet and a moon, on day 0 and later", () => {
   const dom = installFakeDom();
   try {
     const system = generateSolarSystem({ seed: 1 });
-    const orrery = createCanvasOrrery(dom.container);
+    const planet = system.objects.find((o) => o.moons.length > 0)!;
+    const moon = planet.moons[0];
+    const taps: PointerInfo[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      onTap: (e) => taps.push(e),
+    });
     orrery.setSystem(system);
+    orrery.pause();
     dom.pumpFrame(0);
-    dom.pumpFrame(16); // first pump only seeds lastTime; second updates positions
-    assertEquals(orrery.getObjectPosAu(system.star.id), { x: 0, y: 0 });
-    const planetPos = orrery.getObjectPosAu(system.objects[0].id);
-    if (!planetPos) throw new Error("expected a position for a known planet");
-    assert(Math.hypot(planetPos.x, planetPos.y) > 0);
-    assertEquals(orrery.getObjectPosAu("no-such-id"), null);
+    for (const day of [0, 137.25]) {
+      orrery.setTime(day);
+      dom.pumpFrame(16);
+      for (const id of [system.star.id, planet.id, moon.id]) {
+        const p = orrery.toCanvas(posAu(orrery, system, id));
+        dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
+        dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
+        assertEquals(taps.at(-1)!.hit, { kind: "body", id }, `day ${day}`);
+      }
+    }
     orrery.dispose();
   } finally {
     dom.restore();
@@ -79,16 +103,16 @@ function pointerRig(dom: FakeDom) {
   };
   const planet = system.objects[0];
   // Canvas point of a planet: unlike the star it is off-centre and small.
-  const planetAt = () => orrery.toCanvas(orrery.getObjectPosAu(planet.id)!);
+  const planetAt = () => orrery.toCanvas(posAu(orrery, system, planet.id));
   return { system, planet, planetAt, orrery, taps, moves, fire, tap };
 }
 
 Deno.test("onTap: hit is a body, null for empty space, and a route wins over a body; au is the tapped point", () => {
   const dom = installFakeDom();
   try {
-    const { planet, planetAt, orrery, taps, tap } = pointerRig(dom);
+    const { system, planet, planetAt, orrery, taps, tap } = pointerRig(dom);
     const p = planetAt();
-    const au = orrery.getObjectPosAu(planet.id)!;
+    const au = posAu(orrery, system, planet.id);
 
     const onBody = tap(p.x, p.y);
     assertEquals(onBody.hit, { kind: "body", id: planet.id });
@@ -197,18 +221,32 @@ Deno.test("setTime: snaps the sim clock; getCurrentDay reflects it; positions up
   const dom = installFakeDom();
   try {
     const system = generateSolarSystem({ seed: 1 });
-    const orrery = createCanvasOrrery(dom.container);
+    const taps: PointerInfo[] = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      onTap: (e) => taps.push(e),
+    });
+    const tapAt = (au: { x: number; y: number }) => {
+      const p = orrery.toCanvas(au);
+      dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
+      dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
+      return taps.at(-1)!.hit;
+    };
     orrery.setSystem(system);
     dom.pumpFrame(0);
     orrery.pause();
+    dom.pumpFrame(8); // first pump only seeds lastTime; this one places bodies
     const planet = system.objects[0];
-    const before = orrery.getObjectPosAu(planet.id)!;
+    const before = posAu(orrery, system, planet.id);
+    assertEquals(tapAt(before), { kind: "body", id: planet.id });
     orrery.setTime(planet.orbitPeriod / 2); // half an orbit
     dom.pumpFrame(16);
     assertAlmostEquals(orrery.getCurrentDay(), planet.orbitPeriod / 2, 1e-9);
-    const after = orrery.getObjectPosAu(planet.id)!;
-    // Half an orbit later the planet must have moved.
+    const after = posAu(orrery, system, planet.id);
+    // Half an orbit later the planet has moved: it is under a tap at its new
+    // place and no longer under one at the old.
     assert(Math.hypot(after.x - before.x, after.y - before.y) > 0.001);
+    assertEquals(tapAt(after), { kind: "body", id: planet.id });
+    assertEquals(tapAt(before), { kind: "body", id: system.star.id });
   } finally {
     dom.restore();
   }
@@ -375,9 +413,17 @@ Deno.test("setSystem swap: keeps camera, day, pause and time scale, and the loop
     const system = generateSolarSystem({ seed: 1 });
     const [removed, kept] = system.objects;
     let frames = 0;
+    const taps: PointerInfo[] = [];
     const orrery = createCanvasOrrery(dom.container, {
       drawOverlay: () => frames++,
+      onTap: (e) => taps.push(e),
     });
+    const tapAt = (au: { x: number; y: number }) => {
+      const p = orrery.toCanvas(au);
+      dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
+      dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
+      return taps.at(-1)!.hit;
+    };
     orrery.setSystem(system);
     dom.pumpFrame(0);
     orrery.zoomBy(3);
@@ -394,9 +440,15 @@ Deno.test("setSystem swap: keeps camera, day, pause and time scale, and the loop
 
     orrery.setSystem({ ...system, objects: system.objects.slice(1) });
     // Positions come from the current clock straight away, not next frame.
-    assertEquals(orrery.getObjectPosAu(removed.id), null);
-    const pos = orrery.getObjectPosAu(kept.id)!;
-    assert(Math.hypot(pos.x, pos.y) > 0);
+    // The removed body is no longer under a tap where it was; the kept one is
+    // under a tap where the ephemeris puts it on day 100.
+    assert(orrery.getCurrentDay() === 100);
+    assertEquals(tapAt(posAu(orrery, system, kept.id)), {
+      kind: "body",
+      id: kept.id,
+    });
+    const gone = tapAt(posAu(orrery, system, removed.id));
+    assert(!(gone?.kind === "body" && gone.id === removed.id));
 
     dom.pumpFrame(32);
     assertEquals(frames, 1); // 0: frame timestamp reset; 2: loop double-started
@@ -454,7 +506,7 @@ Deno.test("setSystem swap: a lock set mid-fly tracks the surviving body; onLockB
     // Frame delta clamps at 0.1s, so the 1.5s fly needs 15+ frames.
     for (let i = 1; i <= 20; i++) dom.pumpFrame(i * 100);
     const cam = lastCamera(dom);
-    const pos = orrery.getObjectPosAu(target.id)!;
+    const pos = posAu(orrery, system, target.id);
     assertAlmostEquals(cam.x, pos.x * AU_SCALE); // camera is in world units
     assertAlmostEquals(cam.y, pos.y * AU_SCALE);
     assertEquals(lockBreaks, 0);
@@ -484,7 +536,6 @@ Deno.test("setSystem: null clears everything, and the next load fits the whole s
 
     orrery.setSystem(null);
     assertEquals(orrery.getCurrentDay(), 0);
-    assertEquals(orrery.getObjectPosAu(system.star.id), null);
     assertEquals(dom.calls.at(-1)!.method, "fillText");
     const idle = dom.calls.length;
     dom.pumpFrame(32);
@@ -617,8 +668,7 @@ Deno.test("draw hooks: the context maps AU to the canvas point where the engine 
     const [worldX, worldY] = argsBefore("translate", ring);
     const drawn = { x: a * worldX + e, y: d * worldY + f };
 
-    const au = orrery.getObjectPosAu(planet.id)!;
-    assertAlmostEquals(Math.hypot(au.x, au.y), planet.orbitRadius, 0.5);
+    const au = posAu(orrery, system, planet.id);
     // toCanvas agrees with the engine's own drawing, and so with the hooks.
     assertAlmostEquals(orrery.toCanvas(au).x, drawn.x, 1e-6);
     assertAlmostEquals(orrery.toCanvas(au).y, drawn.y, 1e-6);
