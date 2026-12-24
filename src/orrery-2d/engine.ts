@@ -133,7 +133,7 @@ export interface CanvasOrreryHandle {
   /** Load a system, or swap the body set of the one already loaded. A swap
    *  keeps camera, clock, pause, time scale, orbit style, routes, highlight
    *  and locks; highlight and lock ids that are gone are dropped. For a fresh
-   *  start call `resetView()`, `setElapsedDays(0)`, `resume()`,
+   *  start call `resetView()`, `setTime(0)`, `resume()`,
    *  `setTimeScale(1)`, `setHighlight([])` and `setRoutes([])`. The first
    *  load fits the whole system; `null` clears everything. */
   setSystem(system: SolarSystem | null): void;
@@ -162,8 +162,26 @@ export interface CanvasOrreryHandle {
   setRoute(routeView: RouteView | null): void;
   /** The renderer's current simulation time in days (advances while playing). */
   getCurrentDay(): number;
-  /** Snap the simulation clock to an exact day. Positions update next frame. */
-  setElapsedDays(days: number): void;
+  /** Snap the simulation clock to an exact day. Positions update next frame.
+   *  Cancels an `animateTo` in flight. */
+  setTime(days: number): void;
+  /** Advance the clock linearly to `day` over `durationMs` of wall-clock time,
+   *  then leave it paused exactly on `day` and resolve. `timeScale` is ignored
+   *  and left as it was; call `resume()` afterwards to keep playing.
+   *
+   *  Snaps to `day`, pauses and resolves at once when no system is loaded,
+   *  when `day` is not after the current day, or when `durationMs` is not
+   *  above 0.
+   *
+   *  Another `animateTo`, or `setTime`, `pause`, `resume`, `setSystem(null)`
+   *  or `dispose`, cancels it: the clock stays where it had got to and the
+   *  promise still resolves (it never rejects). A body swap with
+   *  `setSystem(system)` does not cancel it.
+   *
+   *  Browsers stop frames in a hidden tab, so the promise can stay pending
+   *  until the tab is visible again. Use it for presentation only; never make
+   *  game logic wait on it. */
+  animateTo(day: number, durationMs: number): Promise<void>;
   /** Where a body is on the current frame, in heliocentric AU (star at the
    *  origin, camera-independent), or null if the id is unknown. */
   getObjectPosAu(id: string): { x: number; y: number } | null;
@@ -225,6 +243,15 @@ export function createCanvasOrrery(
   let lastTime: number | null = null;
   let paused = false;
   let timeScale = 1;
+  // animateTo() in flight. `start` is the timestamp of the first frame after
+  // the call, so time spent with no frames (hidden tab) is not counted.
+  let clockAnim: {
+    from: number;
+    to: number;
+    durationMs: number;
+    start: number | null;
+    resolve: () => void;
+  } | null = null;
   let flyState:
     | {
       startX: number;
@@ -771,8 +798,26 @@ export function createCanvasOrrery(
     highlightIds = new Set(ids.filter((id) => id in animObjectsById));
   }
 
+  /** Stop an animateTo() where it is and resolve its promise. */
+  function endClockAnim() {
+    const done = clockAnim?.resolve;
+    clockAnim = null;
+    done?.();
+  }
+
   function animate(time: number) {
     rafId = requestAnimationFrame(animate);
+    if (clockAnim) {
+      // Raw timestamps: the clamped delta below would stretch the duration.
+      clockAnim.start ??= time;
+      const t = (time - clockAnim.start) / clockAnim.durationMs;
+      if (t >= 1) {
+        elapsedDays = clockAnim.to;
+        endClockAnim();
+      } else {
+        elapsedDays = clockAnim.from + (clockAnim.to - clockAnim.from) * t;
+      }
+    }
     if (lastTime === null) {
       lastTime = time;
       return;
@@ -836,6 +881,7 @@ export function createCanvasOrrery(
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    endClockAnim();
     animObjects = [];
     animObjectsById = {};
     starfield = [];
@@ -911,9 +957,11 @@ export function createCanvasOrrery(
       timeScale = scale;
     },
     pause() {
+      endClockAnim();
       paused = true;
     },
     resume() {
+      endClockAnim();
       paused = false;
     },
     focus,
@@ -932,8 +980,29 @@ export function createCanvasOrrery(
     getCurrentDay() {
       return elapsedDays;
     },
-    setElapsedDays(days) {
+    setTime(days) {
+      endClockAnim();
       elapsedDays = days;
+    },
+    animateTo(day, durationMs) {
+      endClockAnim();
+      paused = true; // the animation drives the clock; it ends paused
+      // Negated `>` so a NaN snaps instead of never finishing.
+      if (
+        animObjects.length === 0 || !(day > elapsedDays) || !(durationMs > 0)
+      ) {
+        elapsedDays = day;
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        clockAnim = {
+          from: elapsedDays,
+          to: day,
+          durationMs,
+          start: null,
+          resolve,
+        };
+      });
     },
     getObjectPosAu(id) {
       const o = animObjectsById[id];
