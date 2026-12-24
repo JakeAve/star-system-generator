@@ -193,7 +193,7 @@ Deno.test("toCanvas and toAu round-trip under zoom and pan; the star maps to the
   }
 });
 
-Deno.test("setElapsedDays: snaps the sim clock; getCurrentDay reflects it; positions update on next frame", () => {
+Deno.test("setTime: snaps the sim clock; getCurrentDay reflects it; positions update on next frame", () => {
   const dom = installFakeDom();
   try {
     const system = generateSolarSystem({ seed: 1 });
@@ -203,7 +203,7 @@ Deno.test("setElapsedDays: snaps the sim clock; getCurrentDay reflects it; posit
     orrery.pause();
     const planet = system.objects[0];
     const before = orrery.getObjectPosAu(planet.id)!;
-    orrery.setElapsedDays(planet.orbitPeriod / 2); // half an orbit
+    orrery.setTime(planet.orbitPeriod / 2); // half an orbit
     dom.pumpFrame(16);
     assertAlmostEquals(orrery.getCurrentDay(), planet.orbitPeriod / 2, 1e-9);
     const after = orrery.getObjectPosAu(planet.id)!;
@@ -384,7 +384,7 @@ Deno.test("setSystem swap: keeps camera, day, pause and time scale, and the loop
     dom.listeners.get("mousedown")!({ clientX: 400, clientY: 300 });
     dom.listeners.get("mousemove")!({ clientX: 450, clientY: 330 });
     dom.listeners.get("mouseup")!({ clientX: 450, clientY: 330 });
-    orrery.setElapsedDays(100);
+    orrery.setTime(100);
     orrery.pause();
     orrery.setTimeScale(7);
     dom.pumpFrame(16);
@@ -480,7 +480,7 @@ Deno.test("setSystem: null clears everything, and the next load fits the whole s
     const fitted = lastCamera(dom);
     orrery.zoomBy(5);
     orrery.pause();
-    orrery.setElapsedDays(50);
+    orrery.setTime(50);
 
     orrery.setSystem(null);
     assertEquals(orrery.getCurrentDay(), 0);
@@ -572,7 +572,7 @@ Deno.test("draw hooks: frame.day is the engine clock, running or paused; width a
     assertAlmostEquals(days[0], 0.5);
     assertAlmostEquals(days[2], 1);
     orrery.pause();
-    orrery.setElapsedDays(42);
+    orrery.setTime(42);
     dom.pumpFrame(150);
     assertEquals(days.slice(4), [42, 42]);
     orrery.dispose();
@@ -594,7 +594,7 @@ Deno.test("draw hooks: the context maps AU to the canvas point where the engine 
     });
     orrery.setSystem(system);
     orrery.setHighlight([planet.id]);
-    orrery.setElapsedDays(planet.orbitPeriod / 3);
+    orrery.setTime(planet.orbitPeriod / 3);
     orrery.pause();
     dom.pumpFrame(0);
     // Off-centre and zoomed, so a wrong origin or scale cannot pass.
@@ -685,6 +685,206 @@ Deno.test("draw hooks: styling set in one hook is gone once it returns", () => {
       "unset",
       false,
     ]);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+/** A loaded orrery at day 0 with two frames pumped; the last frame is at 16ms. */
+function clockRig(dom: FakeDom) {
+  const system = generateSolarSystem({ seed: 1 });
+  const orrery = createCanvasOrrery(dom.container);
+  orrery.setSystem(system);
+  orrery.pause();
+  dom.pumpFrame(0);
+  dom.pumpFrame(16);
+  return { system, orrery };
+}
+
+/** True once `p` has settled, without waiting on it. */
+async function settled(p: Promise<void>): Promise<boolean> {
+  let done = false;
+  p.then(() => done = true);
+  await Promise.resolve();
+  await Promise.resolve();
+  return done;
+}
+
+Deno.test("animateTo: linear over wall-clock time, lands exactly on day, ends paused, resolves, leaves timeScale alone", async () => {
+  const dom = installFakeDom();
+  try {
+    const { orrery } = clockRig(dom);
+    orrery.setTimeScale(5);
+    const p = orrery.animateTo(10.1, 1000);
+    dom.pumpFrame(100); // the first frame after the call starts the clock
+    assertEquals(orrery.getCurrentDay(), 0);
+    dom.pumpFrame(600); // half the duration, in one gap far over the 0.1s clamp
+    assertAlmostEquals(orrery.getCurrentDay(), 5.05, 1e-9);
+    assertEquals(await settled(p), false);
+    orrery.setTimeScale(7); // changes nothing until the animation ends
+    dom.pumpFrame(850);
+    assertAlmostEquals(orrery.getCurrentDay(), 7.575, 1e-9);
+    dom.pumpFrame(1150); // past the end: no overshoot
+    assertEquals(orrery.getCurrentDay(), 10.1);
+    await p;
+    dom.pumpFrame(1250);
+    assertEquals(orrery.getCurrentDay(), 10.1); // paused
+    orrery.resume();
+    dom.pumpFrame(1350); // 0.1s at the scale set meanwhile
+    assertAlmostEquals(orrery.getCurrentDay(), 10.8, 1e-9);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("animateTo: one frame gap as long as the duration finishes it", async () => {
+  const dom = installFakeDom();
+  try {
+    const { orrery } = clockRig(dom);
+    const p = orrery.animateTo(30, 1000);
+    dom.pumpFrame(100);
+    dom.pumpFrame(1100);
+    assertEquals(orrery.getCurrentDay(), 30);
+    await p;
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("animateTo: started before the first frame of a load still runs", async () => {
+  const dom = installFakeDom();
+  try {
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    const p = orrery.animateTo(4, 100);
+    dom.pumpFrame(0);
+    dom.pumpFrame(50);
+    assertAlmostEquals(orrery.getCurrentDay(), 2, 1e-9);
+    dom.pumpFrame(100);
+    assertEquals(orrery.getCurrentDay(), 4);
+    await p;
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("animateTo: snaps, pauses and resolves at once with no system, a day not ahead, or no duration", async () => {
+  const dom = installFakeDom();
+  try {
+    const empty = createCanvasOrrery(dom.container);
+    await empty.animateTo(9, 1000); // no frame loop: must not hang
+    assertEquals(empty.getCurrentDay(), 9);
+    empty.dispose();
+
+    const { orrery } = clockRig(dom);
+    let t = 16;
+    const assertPausedOn = (day: number) => {
+      assertEquals(orrery.getCurrentDay(), day);
+      dom.pumpFrame(t += 100);
+      assertEquals(orrery.getCurrentDay(), day);
+    };
+    for (const durationMs of [0, -5, NaN]) {
+      orrery.resume();
+      const day = orrery.getCurrentDay() + 20;
+      await orrery.animateTo(day, durationMs);
+      assertPausedOn(day);
+    }
+    orrery.resume();
+    await orrery.animateTo(3, 1000); // behind the clock
+    assertPausedOn(3);
+    orrery.resume();
+    await orrery.animateTo(3, 1000); // already there
+    assertPausedOn(3);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("animateTo: a second animateTo, setTime, pause, resume, setSystem(null) and dispose each cancel and resolve it", async () => {
+  const dom = installFakeDom();
+  try {
+    /** An animation to day 10 stopped half way, at day 5 on frame 600. */
+    const halfWay = () => {
+      const rig = clockRig(dom);
+      rig.orrery.setTimeScale(2);
+      const p = rig.orrery.animateTo(10, 1000);
+      dom.pumpFrame(100);
+      dom.pumpFrame(600);
+      assertAlmostEquals(rig.orrery.getCurrentDay(), 5, 1e-9);
+      return { ...rig, p };
+    };
+
+    { // pause: stays where it was
+      const { orrery, p } = halfWay();
+      orrery.pause();
+      await p;
+      dom.pumpFrame(700);
+      assertAlmostEquals(orrery.getCurrentDay(), 5, 1e-9);
+      orrery.dispose();
+    }
+    { // resume: runs on at the time scale from where it was
+      const { orrery, p } = halfWay();
+      orrery.resume();
+      await p;
+      dom.pumpFrame(700);
+      assertAlmostEquals(orrery.getCurrentDay(), 5.2, 1e-9);
+      orrery.dispose();
+    }
+    { // setTime: the snapped day wins, still paused
+      const { orrery, p } = halfWay();
+      orrery.setTime(2);
+      await p;
+      dom.pumpFrame(700);
+      assertEquals(orrery.getCurrentDay(), 2);
+      orrery.dispose();
+    }
+    { // a second animateTo takes over from the current day
+      const { orrery, p } = halfWay();
+      const p2 = orrery.animateTo(7, 200);
+      await p;
+      dom.pumpFrame(700);
+      dom.pumpFrame(800);
+      assertAlmostEquals(orrery.getCurrentDay(), 6, 1e-9);
+      dom.pumpFrame(900);
+      assertEquals(orrery.getCurrentDay(), 7);
+      await p2;
+      orrery.dispose();
+    }
+    { // setSystem(null)
+      const { orrery, p } = halfWay();
+      orrery.setSystem(null);
+      await p;
+      orrery.dispose();
+    }
+    { // dispose
+      const { orrery, p } = halfWay();
+      orrery.dispose();
+      await p;
+    }
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("animateTo: a body swap mid-animation does not cancel it", async () => {
+  const dom = installFakeDom();
+  try {
+    const { system, orrery } = clockRig(dom);
+    const p = orrery.animateTo(10, 1000);
+    dom.pumpFrame(100);
+    dom.pumpFrame(600);
+    orrery.setSystem({ ...system, objects: system.objects.slice(1) });
+    assertEquals(await settled(p), false);
+    dom.pumpFrame(850);
+    assertAlmostEquals(orrery.getCurrentDay(), 7.5, 1e-9);
+    dom.pumpFrame(1100);
+    assertEquals(orrery.getCurrentDay(), 10);
+    await p;
     orrery.dispose();
   } finally {
     dom.restore();
