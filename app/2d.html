@@ -146,17 +146,27 @@
             history.replaceState(null, "", url);
           }
 
-          let panelHandle; // declared before orrery so onRoutePick can close over it
+          let panelHandle; // declared before orrery so onTap can close over it
           let currentRouteViews = [];
+          const viewOf = (hit) =>
+            hit?.kind === "route"
+              ? currentRouteViews.find((v) => v.id === hit.target.routeId)
+              : undefined;
 
           const orrery = createCanvasOrrery(document.body, {
-            onPick: (id) => {
-              highlightOnly(id);
-              const obj = animObjects.find((o) => o.id === id);
-              if (obj) {
-                document.dispatchEvent(
-                  new CustomEvent("bodySelected", { detail: obj }),
-                );
+            onTap: (e) => {
+              const view = viewOf(e.hit);
+              if (view) {
+                panelHandle?.showRoute(view);
+              } else if (e.hit?.kind === "body") {
+                const id = e.hit.id;
+                highlightOnly(id);
+                const obj = animObjects.find((o) => o.id === id);
+                if (obj) {
+                  document.dispatchEvent(
+                    new CustomEvent("bodySelected", { detail: obj }),
+                  );
+                }
               }
             },
             onLockBreak: () => {
@@ -164,25 +174,30 @@
               state.mode = "frame";
               writeURL();
             },
-            onRouteHover: (info, sx, sy) => {
-              if (!info) {
+            onPointerMove: (e) => {
+              const view = viewOf(e?.hit);
+              if (!view) {
                 routeTip.style.display = "none";
                 return;
               }
               // roleDisplayName returns from a static map; no user input reaches innerHTML.
               routeTip.innerHTML =
-                `<strong>${roleDisplayName(info.role)}</strong><br>` +
-                `Δv ${info.totalDeltaV.toFixed(2)} km/s<br>` +
-                `time ${fmtDuration(info.duration)}`;
+                `<strong>${roleDisplayName(view.role)}</strong><br>` +
+                `Δv ${view.totalDeltaV.toFixed(2)} km/s<br>` +
+                `time ${fmtDuration(view.duration)}`;
               routeTip.style.display = "block";
-              routeTip.style.left = `${sx + 14}px`;
-              routeTip.style.top = `${sy + 14}px`;
-            },
-            onRoutePick: (t) => {
-              const view = currentRouteViews.find((v) => v.id === t.routeId);
-              if (view) panelHandle?.showRoute(view);
+              // The canvas sits at the viewport's top-left, so canvas px are fixed px.
+              routeTip.style.left = `${e.canvas.x + 14}px`;
+              routeTip.style.top = `${e.canvas.y + 14}px`;
             },
           });
+
+          // The one place routes change: the engine no longer clears the tooltip.
+          function setRoutes(views) {
+            currentRouteViews = views;
+            orrery.setRoutes(views);
+            routeTip.style.display = "none";
+          }
 
           const routeSel = { phase: "idle", from: null };
 
@@ -194,17 +209,12 @@
                 toId,
                 orrery.getCurrentDay(),
               );
+              setRoutes(views);
               if (views.length === 0) {
-                orrery.setRoutes([]);
-                currentRouteViews = [];
                 console.warn(`No routes found ${fromId} -> ${toId}`);
-                return;
               }
-              orrery.setRoutes(views);
-              currentRouteViews = views;
             } catch (err) {
-              orrery.setRoutes([]);
-              currentRouteViews = [];
+              setRoutes([]);
               console.warn(`Route error: ${err.message}`);
             }
           }
@@ -243,12 +253,12 @@
               if (action === "start") {
                 routeSel.phase = "picking";
                 routeSel.from = bodyId;
-                orrery.setRoutes([]);
+                setRoutes([]);
                 panelHandle.setRouteState({ phase: "picking", fromId: bodyId });
               } else if (action === "cancel") {
                 routeSel.phase = "idle";
                 routeSel.from = null;
-                orrery.setRoutes([]);
+                setRoutes([]);
                 panelHandle.setRouteState({ phase: "idle", fromId: null });
               } else if (action === "finish") {
                 drawRoutesFor(routeSel.from, bodyId);

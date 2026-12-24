@@ -47,7 +47,7 @@ export interface RouteGhostView {
 }
 
 export interface RouteView {
-  id: string; // caller-supplied; returned in onRoutePick targets
+  id: string; // caller-supplied; returned in route pick targets
   color?: string; // whole-route color for arc + node markers; engine default "#ffd633"
   /** Optimization role, if the source route was tagged (selectBestRoutes2). */
   role?: RouteRole;

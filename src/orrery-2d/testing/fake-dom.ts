@@ -19,6 +19,8 @@ export interface FakeDom {
   calls: RecordedCall[];
   /** Canvas event listeners captured by type ("mousedown", "mouseup", ...). */
   listeners: Map<string, (e: unknown) => void>;
+  /** Where the canvas sits in the viewport; mutate to offset it. */
+  canvasRect: { left: number; top: number };
   /** Run the currently queued animation-frame callbacks once. */
   pumpFrame(timeMs: number): void;
   /** Restore the patched globals. Always call in a finally block. */
@@ -58,10 +60,12 @@ export function installFakeDom(): FakeDom {
   const listeners = new Map<string, (e: unknown) => void>();
   let pending: FrameRequestCallback[] = [];
   const ctx = lenientProxy(calls);
+  const canvasRect = { left: 0, top: 0 };
   const canvas = {
     width: 0,
     height: 0,
     getContext: () => ctx,
+    getBoundingClientRect: () => canvasRect,
     addEventListener: (type: string, fn: (e: unknown) => void) => {
       listeners.set(type, fn);
     },
@@ -91,6 +95,7 @@ export function installFakeDom(): FakeDom {
     container,
     calls,
     listeners,
+    canvasRect,
     pumpFrame(timeMs) {
       const cbs = pending;
       pending = [];
