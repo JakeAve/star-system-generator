@@ -1,6 +1,6 @@
 {
   "name": "@jakeave/star-system-seeder",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Procedural solar system generator and renderer.",
   "license": "MIT",
   "exports": {
