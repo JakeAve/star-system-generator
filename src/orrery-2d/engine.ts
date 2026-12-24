@@ -14,7 +14,6 @@ import {
   isPureRole,
 } from "../view/route-view-model.ts";
 import type { RoutePickTarget, RouteView } from "../view/route-view-model.ts";
-import type { RouteRole } from "../travel/types.ts";
 import { clearBodyDispatchCaches, drawBody } from "./render/bodyDispatch.ts";
 
 const FLY_DURATION = 1.5;
@@ -62,24 +61,16 @@ export interface OrbitStyle {
 export interface CanvasOrreryOptions {
   /** Initial orbit-line styling; change later with `setOrbitStyle()`. */
   orbitStyle?: OrbitStyle;
-  onPick?: (id: string) => void;
-  onSpacePick?: (au: number, phase: number) => void;
+  /** Fired on a click or single-finger tap (not a drag). The engine acts on
+   *  nothing itself: switch on `e.hit`, or use `e.au` for empty space and for
+   *  hit-testing what you drew in a draw hook. */
+  onTap?: (e: PointerInfo) => void;
+  /** Fired on every mouse move over the canvas while not dragging, and with
+   *  `null` when the pointer leaves. Mouse only: touch has no hover. */
+  onPointerMove?: (e: PointerInfo | null) => void;
   /** Fired when a camera lock ends without the caller asking: the user
    *  pans/zooms, or a `setSystem()` swap removes every locked body. */
   onLockBreak?: () => void;
-  /** Fired when the user taps a route leg or node (takes precedence over onPick). */
-  onRoutePick?: (target: RoutePickTarget) => void;
-  /** Fires on route hover with the hovered route's summary + cursor screen pos, or null on exit. */
-  onRouteHover?: (
-    info: {
-      routeId: string;
-      role?: RouteRole;
-      totalDeltaV: number;
-      duration: number;
-    } | null,
-    screenX: number,
-    screenY: number,
-  ) => void;
   /** Draw under the bodies: called each frame after the orbit lines and before
    *  the bodies. The context is in heliocentric AU with the star at the origin,
    *  so `(1, 0)` is 1 AU from the star along +x. Styling set here is discarded
@@ -89,6 +80,23 @@ export interface CanvasOrreryOptions {
    *  `drawUnderlay`: heliocentric AU, star at the origin, styling discarded on
    *  return. */
   drawOverlay?: (ctx: CanvasRenderingContext2D, frame: FrameInfo) => void;
+}
+
+/** Where the pointer is and what the engine has under it. */
+export interface PointerInfo {
+  /** Heliocentric AU, star at the origin: the space the draw hooks use. */
+  au: { x: number; y: number };
+  /** Px from the canvas's top-left. For a `position: fixed` element add the
+   *  canvas's `getBoundingClientRect()` left/top. */
+  canvas: { x: number; y: number };
+  /** What the engine itself has under the pointer, or null for empty space.
+   *  A route wins over a body; otherwise it is the nearest body within
+   *  `max(20px, its drawn radius)`. Route targets carry the coordinates of the
+   *  `RouteView` they came from. */
+  hit:
+    | { kind: "route"; target: RoutePickTarget }
+    | { kind: "body"; id: string }
+    | null;
 }
 
 /** What a draw hook is told about the frame being drawn. */
@@ -147,7 +155,8 @@ export interface CanvasOrreryHandle {
   /** Restyle orbit lines (color/alpha/width/visibility). Partial: unset keys keep their current value. */
   setOrbitStyle(style: OrbitStyle): void;
   /** Draw one or more route overlays (ghost bodies + colored transfer arcs + node markers).
-   *  Replaces any current routes; pass [] to clear. */
+   *  Replaces any current routes; pass [] to clear. Fires no `onPointerMove`:
+   *  clear your own route tooltip when you change the routes. */
   setRoutes(routeViews: RouteView[]): void;
   /** Convenience wrapper over setRoutes for a single route (or null to clear). */
   setRoute(routeView: RouteView | null): void;
@@ -158,6 +167,11 @@ export interface CanvasOrreryHandle {
   /** Where a body is on the current frame, in heliocentric AU (star at the
    *  origin, camera-independent), or null if the id is unknown. */
   getObjectPosAu(id: string): { x: number; y: number } | null;
+  /** Heliocentric AU to px from the canvas's top-left, at the current camera.
+   *  Agrees with where the draw hooks put that AU point. */
+  toCanvas(au: { x: number; y: number }): { x: number; y: number };
+  /** Inverse of `toCanvas`: px from the canvas's top-left to heliocentric AU. */
+  toAu(canvas: { x: number; y: number }): { x: number; y: number };
   dispose(): void;
 }
 
@@ -264,14 +278,34 @@ export function createCanvasOrrery(
     });
   }
 
-  function handleTap(screenX: number, screenY: number) {
-    const { x: wx, y: wy } = screenToWorld(screenX, screenY);
+  function toAu(p: { x: number; y: number }) {
+    const w = screenToWorld(p.x, p.y);
+    return { x: w.x / AU_SCALE, y: w.y / AU_SCALE };
+  }
+  function toCanvas(au: { x: number; y: number }) {
+    return {
+      x: (au.x * AU_SCALE - cam.x) * cam.scale + canvas.width / 2,
+      y: (au.y * AU_SCALE - cam.y) * cam.scale + canvas.height / 2,
+    };
+  }
+
+  /** Client (viewport) px to px from the canvas's top-left. Call once per
+   *  event and reuse for every touch in it. */
+  function canvasPointOf() {
+    const rect = canvas.getBoundingClientRect();
+    return (p: { clientX: number; clientY: number }) => ({
+      x: p.clientX - rect.left,
+      y: p.clientY - rect.top,
+    });
+  }
+
+  /** The one hit test: tap and hover both report what this returns. */
+  function pointerInfo(p: { x: number; y: number }): PointerInfo {
+    const info = { au: toAu(p), canvas: { x: p.x, y: p.y } };
+    const { x: wx, y: wy } = screenToWorld(p.x, p.y);
     const MIN_HIT = 20 / cam.scale;
-    const routeHit = hitTestRoutes(routesForHit(), wx, wy, MIN_HIT);
-    if (routeHit) {
-      opts.onRoutePick?.(routeHit);
-      return;
-    }
+    const target = hitTestRoutes(routesForHit(), wx, wy, MIN_HIT);
+    if (target) return { ...info, hit: { kind: "route", target } };
     let best: AnimObj | null = null, bestDist = Infinity;
     for (const obj of animObjects) {
       const d = Math.hypot(obj.worldX - wx, obj.worldY - wy);
@@ -281,91 +315,59 @@ export function createCanvasOrrery(
         bestDist = d;
       }
     }
-    if (best) {
-      opts.onPick?.(best.id);
-    } else {
-      const au = Math.hypot(wx, wy) / AU_SCALE;
-      const phase = ((Math.atan2(wy, wx) / (2 * Math.PI)) + 1) % 1;
-      opts.onSpacePick?.(au, phase);
-    }
+    return { ...info, hit: best ? { kind: "body", id: best.id } : null };
   }
 
   const onMouseDown = (e: MouseEvent) => {
-    dragStart = { x: e.clientX, y: e.clientY };
+    dragStart = canvasPointOf()(e);
     camAtDrag = { x: cam.x, y: cam.y };
   };
   const onMouseMove = (e: MouseEvent) => {
-    // Hover hit-test (skip while dragging — that's a camera pan).
+    const p = canvasPointOf()(e);
+    // Hover (skip while dragging: that's a camera pan).
     if (!dragStart) {
-      const { x: wx, y: wy } = screenToWorld(e.clientX, e.clientY);
-      const MIN_HIT = 20 / cam.scale;
-      const hit = hitTestRoutes(routesForHit(), wx, wy, MIN_HIT);
-      const id = hit ? hit.routeId : null;
-      if (id !== hoveredRouteId) {
-        hoveredRouteId = id;
-        const rv = id ? currentRoutes.find((r) => r.id === id) : null;
-        opts.onRouteHover?.(
-          rv
-            ? {
-              routeId: rv.id,
-              role: rv.role,
-              totalDeltaV: rv.totalDeltaV,
-              duration: rv.duration,
-            }
-            : null,
-          e.clientX,
-          e.clientY,
-        );
-      } else if (id) {
-        // Still hovering the same route — update tooltip position.
-        const rv = currentRoutes.find((r) => r.id === id)!;
-        opts.onRouteHover?.(
-          {
-            routeId: rv.id,
-            role: rv.role,
-            totalDeltaV: rv.totalDeltaV,
-            duration: rv.duration,
-          },
-          e.clientX,
-          e.clientY,
-        );
-      }
+      const info = pointerInfo(p);
+      hoveredRouteId = info.hit?.kind === "route"
+        ? info.hit.target.routeId
+        : null;
+      opts.onPointerMove?.(info);
       return;
     }
     breakLock();
-    cam.x = camAtDrag!.x - (e.clientX - dragStart.x) / cam.scale;
-    cam.y = camAtDrag!.y - (e.clientY - dragStart.y) / cam.scale;
+    cam.x = camAtDrag!.x - (p.x - dragStart.x) / cam.scale;
+    cam.y = camAtDrag!.y - (p.y - dragStart.y) / cam.scale;
   };
   const onMouseUp = (e: MouseEvent) => {
+    const p = canvasPointOf()(e);
     if (
-      dragStart && Math.abs(e.clientX - dragStart.x) < 4 &&
-      Math.abs(e.clientY - dragStart.y) < 4
+      dragStart && Math.abs(p.x - dragStart.x) < 4 &&
+      Math.abs(p.y - dragStart.y) < 4
     ) {
-      handleTap(e.clientX, e.clientY);
+      opts.onTap?.(pointerInfo(p));
     }
     dragStart = null;
   };
   const onMouseLeave = () => {
     dragStart = null;
-    if (hoveredRouteId !== null) {
-      hoveredRouteId = null;
-      opts.onRouteHover?.(null, 0, 0);
-    }
+    hoveredRouteId = null;
+    opts.onPointerMove?.(null);
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     breakLock();
     const factor = e.deltaY < 0 ? 1.1 : 0.909;
-    const before = screenToWorld(e.clientX, e.clientY);
+    const p = canvasPointOf()(e);
+    const before = screenToWorld(p.x, p.y);
     cam.scale = clampScale(cam.scale * factor);
-    const after = screenToWorld(e.clientX, e.clientY);
+    const after = screenToWorld(p.x, p.y);
     cam.x += before.x - after.x;
     cam.y += before.y - after.y;
   };
   const onTouchStart = (e: TouchEvent) => {
     e.preventDefault();
+    const toPoint = canvasPointOf();
     for (const t of Array.from(e.changedTouches)) {
-      touchCache[t.identifier] = { x: t.clientX, y: t.clientY };
+      touchCache[t.identifier] = toPoint(t);
     }
     const pts = Object.values(touchCache);
     if (pts.length === 2) {
@@ -384,8 +386,9 @@ export function createCanvasOrrery(
   const onTouchMove = (e: TouchEvent) => {
     e.preventDefault();
     breakLock();
+    const toPoint = canvasPointOf();
     for (const t of Array.from(e.changedTouches)) {
-      touchCache[t.identifier] = { x: t.clientX, y: t.clientY };
+      touchCache[t.identifier] = toPoint(t);
     }
     const pts = Object.values(touchCache);
     if (pts.length === 2 && pinchStartDist !== null && pinchMidWorld) {
@@ -409,12 +412,12 @@ export function createCanvasOrrery(
     }
     pinchStartDist = null;
     if (wasSingle && e.changedTouches.length === 1) {
-      const t = e.changedTouches[0];
+      const p = canvasPointOf()(e.changedTouches[0]);
       if (
-        dragStart && Math.abs(t.clientX - dragStart.x) < 10 &&
-        Math.abs(t.clientY - dragStart.y) < 10
+        dragStart && Math.abs(p.x - dragStart.x) < 10 &&
+        Math.abs(p.y - dragStart.y) < 10
       ) {
-        handleTap(t.clientX, t.clientY);
+        opts.onTap?.(pointerInfo(p));
       }
     }
     if (Object.keys(touchCache).length === 0) dragStart = null;
@@ -921,12 +924,10 @@ export function createCanvasOrrery(
     setRoutes(routeViews) {
       currentRoutes = [...routeViews]; // copy so later caller mutation can't change the overlay
       hoveredRouteId = null;
-      opts.onRouteHover?.(null, 0, 0);
     },
     setRoute(routeView) {
       currentRoutes = routeView ? [routeView] : [];
       hoveredRouteId = null;
-      opts.onRouteHover?.(null, 0, 0);
     },
     getCurrentDay() {
       return elapsedDays;
@@ -938,6 +939,8 @@ export function createCanvasOrrery(
       const o = animObjectsById[id];
       return o ? { x: o.worldX / AU_SCALE, y: o.worldY / AU_SCALE } : null;
     },
+    toCanvas,
+    toAu,
     dispose() {
       clearScene();
       canvas.removeEventListener("mousedown", onMouseDown);

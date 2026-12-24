@@ -1,6 +1,7 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { createCanvasOrrery } from "./engine.ts";
-import { installFakeDom } from "./testing/fake-dom.ts";
+import { createCanvasOrrery, type PointerInfo } from "./engine.ts";
+import { type FakeDom, installFakeDom } from "./testing/fake-dom.ts";
+import type { RouteView } from "../view/route-view-model.ts";
 import { generateSolarSystem } from "../core/generator.ts";
 import { AU_SCALE } from "../core/kinematics.ts";
 
@@ -56,29 +57,136 @@ Deno.test("drawOverlay: called once per frame with the zoom as px per AU", () =>
   }
 });
 
-Deno.test("onPick: tap on a body fires it with the body id; tap on empty space does not", () => {
+/** A loaded, paused orrery with pointer hooks recording into arrays. */
+function pointerRig(dom: FakeDom) {
+  const system = generateSolarSystem({ seed: 1 });
+  const taps: PointerInfo[] = [];
+  const moves: (PointerInfo | null)[] = [];
+  const orrery = createCanvasOrrery(dom.container, {
+    onTap: (e) => taps.push(e),
+    onPointerMove: (e) => moves.push(e),
+  });
+  orrery.setSystem(system);
+  orrery.pause();
+  dom.pumpFrame(0);
+  dom.pumpFrame(16);
+  const fire = (type: string, x: number, y: number) =>
+    dom.listeners.get(type)!({ clientX: x, clientY: y });
+  const tap = (x: number, y: number) => {
+    fire("mousedown", x, y);
+    fire("mouseup", x, y);
+    return taps.at(-1)!;
+  };
+  const planet = system.objects[0];
+  // Canvas point of a planet: unlike the star it is off-centre and small.
+  const planetAt = () => orrery.toCanvas(orrery.getObjectPosAu(planet.id)!);
+  return { system, planet, planetAt, orrery, taps, moves, fire, tap };
+}
+
+Deno.test("onTap: hit is a body, null for empty space, and a route wins over a body; au is the tapped point", () => {
   const dom = installFakeDom();
   try {
-    const system = generateSolarSystem({ seed: 1 });
-    const picked: string[] = [];
-    const space: number[] = [];
-    const orrery = createCanvasOrrery(dom.container, {
-      onPick: (id) => picked.push(id),
-      onSpacePick: (au) => space.push(au),
-    });
-    orrery.setSystem(system);
-    dom.pumpFrame(0);
-    dom.pumpFrame(16);
-    const tap = (clientX: number, clientY: number) => {
-      dom.listeners.get("mousedown")!({ clientX, clientY });
-      dom.listeners.get("mouseup")!({ clientX, clientY });
-    };
-    tap(800 / 2, 600 / 2); // the star sits at the canvas center
-    assertEquals(picked, [system.star.id]);
-    assertEquals(space, []);
-    tap(1, 1); // corner: outside the fitted system
-    assertEquals(picked, [system.star.id]);
-    assertEquals(space.length, 1);
+    const { planet, planetAt, orrery, taps, tap } = pointerRig(dom);
+    const p = planetAt();
+    const au = orrery.getObjectPosAu(planet.id)!;
+
+    const onBody = tap(p.x, p.y);
+    assertEquals(onBody.hit, { kind: "body", id: planet.id });
+    assertAlmostEquals(onBody.canvas.x, p.x, 1e-9);
+    assertAlmostEquals(onBody.canvas.y, p.y, 1e-9);
+    assertAlmostEquals(onBody.au.x, au.x, 1e-9);
+    assertAlmostEquals(onBody.au.y, au.y, 1e-9);
+
+    const empty = tap(1, 1); // corner: outside the fitted system
+    assertEquals(empty.hit, null);
+    assertEquals(empty.canvas, { x: 1, y: 1 });
+    const back = orrery.toCanvas(empty.au);
+    assertAlmostEquals(back.x, 1, 1e-9);
+    assertAlmostEquals(back.y, 1, 1e-9);
+
+    // A leg through the planet (route views are in world units).
+    const w = { x: au.x * AU_SCALE, y: au.y * AU_SCALE };
+    const leg = { points: [{ x: w.x - 5, y: w.y }, { x: w.x + 5, y: w.y }] };
+    orrery.setRoutes([
+      { id: "r1", legs: [leg], nodes: [], ghosts: [] } as unknown as RouteView,
+    ]);
+    const onRoute = tap(p.x, p.y).hit;
+    assert(onRoute?.kind === "route");
+    assertEquals(onRoute.target.kind, "leg");
+    assertEquals(onRoute.target.routeId, "r1");
+
+    orrery.setRoutes([]);
+    assertEquals(tap(p.x, p.y).hit, { kind: "body", id: planet.id });
+    assertEquals(taps.length, 4);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("onTap: a canvas offset from the viewport origin picks the same body", () => {
+  const dom = installFakeDom();
+  try {
+    const { planet, planetAt, tap } = pointerRig(dom);
+    const p = planetAt();
+    const plain = tap(p.x, p.y);
+    dom.canvasRect.left = 120;
+    dom.canvasRect.top = 45;
+    const offset = tap(p.x + 120, p.y + 45);
+    assertEquals(offset.hit, { kind: "body", id: planet.id });
+    // Not exact: the offset is added and subtracted in floating point.
+    assertAlmostEquals(offset.canvas.x, plain.canvas.x, 1e-9);
+    assertAlmostEquals(offset.canvas.y, plain.canvas.y, 1e-9);
+    assertAlmostEquals(offset.au.x, plain.au.x, 1e-9);
+    assertAlmostEquals(offset.au.y, plain.au.y, 1e-9);
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("onPointerMove: fires with hit on every move, not while dragging, and null on leave", () => {
+  const dom = installFakeDom();
+  try {
+    const { planet, planetAt, orrery, taps, moves, fire } = pointerRig(dom);
+    const p = planetAt();
+    fire("mousemove", p.x, p.y);
+    fire("mousemove", 1, 1);
+    assertEquals(moves.map((m) => m?.hit), [
+      { kind: "body", id: planet.id },
+      null,
+    ]);
+    assertEquals(moves[1]?.canvas, { x: 1, y: 1 });
+
+    fire("mousedown", 400, 300);
+    fire("mousemove", 450, 330);
+    fire("mouseup", 450, 330);
+    assertEquals(moves.length, 2); // a drag pans; it is not hover
+    assertEquals(taps.length, 0); // nor a tap
+
+    dom.listeners.get("mouseleave")!(undefined);
+    assertEquals(moves.at(-1), null);
+    assertEquals(moves.length, 3);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("toCanvas and toAu round-trip under zoom and pan; the star maps to the camera centre", () => {
+  const dom = installFakeDom();
+  try {
+    const { orrery, fire } = pointerRig(dom);
+    assertEquals(orrery.toCanvas({ x: 0, y: 0 }), { x: 400, y: 300 });
+    orrery.zoomBy(2.5);
+    fire("mousedown", 400, 300);
+    fire("mousemove", 470, 260);
+    fire("mouseup", 470, 260);
+    assertEquals(orrery.toCanvas({ x: 0, y: 0 }), { x: 470, y: 260 });
+    for (const p of [{ x: 0, y: 0 }, { x: 123, y: 456 }, { x: 799, y: 1 }]) {
+      const back = orrery.toCanvas(orrery.toAu(p));
+      assertAlmostEquals(back.x, p.x, 1e-9);
+      assertAlmostEquals(back.y, p.y, 1e-9);
+    }
     orrery.dispose();
   } finally {
     dom.restore();
@@ -511,6 +619,9 @@ Deno.test("draw hooks: the context maps AU to the canvas point where the engine 
 
     const au = orrery.getObjectPosAu(planet.id)!;
     assertAlmostEquals(Math.hypot(au.x, au.y), planet.orbitRadius, 0.5);
+    // toCanvas agrees with the engine's own drawing, and so with the hooks.
+    assertAlmostEquals(orrery.toCanvas(au).x, drawn.x, 1e-6);
+    assertAlmostEquals(orrery.toCanvas(au).y, drawn.y, 1e-6);
     assertEquals(marks.length, 2);
     for (const index of marks) {
       // Each hook's matrix, as recorded: setTransform then scale.
