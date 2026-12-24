@@ -1,12 +1,11 @@
 import type { SolarSystem } from "../core/types.ts";
 import {
   AU_SCALE,
-  eccentricAngleAtTime,
   orbitParams,
-  orbitPosition,
   SOLAR_TO_EARTH_RADII,
   visualRadius,
 } from "../core/kinematics.ts";
+import { createEphemeris, type Ephemeris } from "../travel/ephemeris.ts";
 import { centroidOf, enclosingRadius } from "../view/framing.ts";
 import {
   chevronsAlong,
@@ -120,9 +119,6 @@ interface AnimObj {
   b: number;
   c: number;
   periapsisAngle: number;
-  initialAngle: number;
-  orbitPeriod: number;
-  retrograde: boolean;
   parentId: string | null;
   worldX: number;
   worldY: number;
@@ -182,9 +178,6 @@ export interface CanvasOrreryHandle {
    *  until the tab is visible again. Use it for presentation only; never make
    *  game logic wait on it. */
   animateTo(day: number, durationMs: number): Promise<void>;
-  /** Where a body is on the current frame, in heliocentric AU (star at the
-   *  origin, camera-independent), or null if the id is unknown. */
-  getObjectPosAu(id: string): { x: number; y: number } | null;
   /** Heliocentric AU to px from the canvas's top-left, at the current camera.
    *  Agrees with where the draw hooks put that AU point. */
   toCanvas(au: { x: number; y: number }): { x: number; y: number };
@@ -215,6 +208,8 @@ export function createCanvasOrrery(
     Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
   let animObjects: AnimObj[] = [];
   let animObjectsById: Record<string, AnimObj> = {};
+  // Where the bodies are: positions come from here, never from maths in here.
+  let ephemeris: Ephemeris | null = null;
   let starfield: { x: number; y: number }[] = [];
   let highlightIds: Set<string> = new Set();
   const orbitStyle: Required<OrbitStyle> = {
@@ -666,9 +661,6 @@ export function createCanvasOrrery(
       b: 0,
       c: 0,
       periapsisAngle: 0,
-      initialAngle: 0,
-      orbitPeriod: 1,
-      retrograde: false,
       parentId: null,
     });
     const sorted = [...system.objects].sort((a, b) =>
@@ -684,9 +676,6 @@ export function createCanvasOrrery(
         b: p.b,
         c: p.c,
         periapsisAngle: obj.periapsisAngle ?? 0,
-        initialAngle: (obj.orbitalPhase ?? 0) * Math.PI * 2,
-        orbitPeriod: obj.orbitPeriod || 1,
-        retrograde: obj.retrograde,
         parentId: null,
         worldX: 0,
         worldY: 0,
@@ -702,9 +691,6 @@ export function createCanvasOrrery(
           b: mp.b,
           c: mp.c,
           periapsisAngle: moon.periapsisAngle ?? 0,
-          initialAngle: (moon.orbitalPhase ?? 0) * Math.PI * 2,
-          orbitPeriod: moon.orbitPeriod || 1,
-          retrograde: moon.retrograde,
           parentId: obj.id,
           worldX: 0,
           worldY: 0,
@@ -716,24 +702,11 @@ export function createCanvasOrrery(
   }
 
   function updatePositions() {
+    if (!ephemeris) return;
     for (const obj of animObjects) {
-      if (obj.type === "star") continue;
-      const angle = eccentricAngleAtTime(
-        obj.initialAngle,
-        obj.orbitPeriod,
-        elapsedDays,
-        obj.a > 0 ? obj.c / obj.a : 0,
-        obj.retrograde,
-      );
-      const pos = orbitPosition(obj.a, obj.b, obj.c, angle, obj.periapsisAngle);
-      if (obj.parentId === null) {
-        obj.worldX = pos.x;
-        obj.worldY = pos.y;
-      } else {
-        const parent = animObjectsById[obj.parentId];
-        obj.worldX = parent.worldX + pos.x;
-        obj.worldY = parent.worldY + pos.y;
-      }
+      const au = ephemeris.at({ kind: "body", id: obj.id }, elapsedDays);
+      obj.worldX = au.x * AU_SCALE;
+      obj.worldY = au.y * AU_SCALE;
     }
   }
 
@@ -884,6 +857,7 @@ export function createCanvasOrrery(
     endClockAnim();
     animObjects = [];
     animObjectsById = {};
+    ephemeris = null;
     starfield = [];
     highlightIds = new Set();
     currentRoutes = [];
@@ -904,6 +878,7 @@ export function createCanvasOrrery(
   /** Replace the bodies of a loaded system; the view, clock and loop carry on. */
   function swapBodies(system: SolarSystem) {
     animObjects = buildAnimObjects(system);
+    ephemeris = createEphemeris(system);
     animObjectsById = Object.fromEntries(animObjects.map((o) => [o.id, o]));
     // A body can change under the same id (deposits shape asteroid art).
     clearBodyDispatchCaches();
@@ -945,6 +920,7 @@ export function createCanvasOrrery(
     }
     currentSeed = system.seed;
     animObjects = buildAnimObjects(system);
+    ephemeris = createEphemeris(system);
     animObjectsById = Object.fromEntries(animObjects.map((o) => [o.id, o]));
     starfield = buildStarfield(system.seed, canvas.width, canvas.height);
     fitSystem();
@@ -1003,10 +979,6 @@ export function createCanvasOrrery(
           resolve,
         };
       });
-    },
-    getObjectPosAu(id) {
-      const o = animObjectsById[id];
-      return o ? { x: o.worldX / AU_SCALE, y: o.worldY / AU_SCALE } : null;
     },
     toCanvas,
     toAu,

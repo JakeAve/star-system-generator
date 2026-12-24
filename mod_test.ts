@@ -13,6 +13,8 @@ Deno.test("mod.ts exports the Lagrange physics API", async () => {
   assertEquals(typeof mod.hillRadiusAu, "function");
   assertEquals(typeof mod.isLagrangeStable, "function");
   assertEquals(typeof mod.lagrangePointStates, "function");
+  assertEquals(typeof mod.createEphemeris, "function");
+  assertEquals(typeof mod.orbitPeriodDays, "function");
   assertEquals(typeof mod.M_EARTH_KG, "number");
   assertEquals(typeof mod.M_SUN_KG, "number");
   assertEquals(typeof mod.muBody, "function");
