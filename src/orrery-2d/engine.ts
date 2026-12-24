@@ -102,6 +102,11 @@ interface AnimObj {
 }
 
 export interface CanvasOrreryHandle {
+  /** Load a system, or swap the body set of the one already loaded. A swap
+   *  keeps camera, clock, pause, time scale, orbit style, routes, highlight
+   *  and locks (highlight and lock ids that are gone are dropped), so call
+   *  `resetView()` and `setElapsedDays(0)` for a fresh start. The first load
+   *  fits the whole system; `null` clears everything. */
   setSystem(system: SolarSystem | null): void;
   setTimeScale(scale: number): void;
   pause(): void;
@@ -193,11 +198,11 @@ export function createCanvasOrrery(
       endX: number;
       endY: number;
       targetScale: number | null;
-      lockTargets: AnimObj[];
+      lockTargets: string[];
       progress: number;
     }
     | null = null;
-  let lockedTargets: AnimObj[] = [];
+  let lockedTargets: string[] = [];
   let rafId = 0;
   let currentSeed = 0;
 
@@ -701,7 +706,7 @@ export function createCanvasOrrery(
       endX: center[0],
       endY: center[1],
       targetScale,
-      lockTargets: mode === "lock" ? objs : [],
+      lockTargets: mode === "lock" ? objs.map((o) => o.id) : [],
       progress: 0,
     };
     lockedTargets = [];
@@ -770,9 +775,9 @@ export function createCanvasOrrery(
     } else if (lockedTargets.length > 0) {
       let sx = 0;
       let sy = 0;
-      for (const o of lockedTargets) {
-        sx += o.worldX;
-        sy += o.worldY;
+      for (const id of lockedTargets) {
+        sx += animObjectsById[id].worldX;
+        sy += animObjectsById[id].worldY;
       }
       cam.x = sx / lockedTargets.length;
       cam.y = sy / lockedTargets.length;
@@ -812,7 +817,33 @@ export function createCanvasOrrery(
     clearBodyDispatchCaches();
   }
 
+  /** Replace the bodies of a loaded system; the view, clock and loop carry on. */
+  function swapBodies(system: SolarSystem) {
+    animObjects = buildAnimObjects(system);
+    animObjectsById = Object.fromEntries(animObjects.map((o) => [o.id, o]));
+    // A body can change under the same id (deposits shape asteroid art).
+    clearBodyDispatchCaches();
+    updatePositions();
+    if (system.seed !== currentSeed) {
+      currentSeed = system.seed;
+      starfield = buildStarfield(system.seed, canvas.width, canvas.height);
+    }
+    const alive = (id: string) => id in animObjectsById;
+    highlightIds = new Set([...highlightIds].filter(alive));
+    const locking = () =>
+      lockedTargets.length + (flyState?.lockTargets.length ?? 0) > 0;
+    const wasLocking = locking();
+    lockedTargets = lockedTargets.filter(alive);
+    if (flyState) flyState.lockTargets = flyState.lockTargets.filter(alive);
+    if (wasLocking && !locking()) opts.onLockBreak?.();
+  }
+
   function setSystem(system: SolarSystem | null) {
+    const loaded = animObjects.length > 0;
+    if (system && loaded) {
+      swapBodies(system);
+      return;
+    }
     clearScene();
     if (!system) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);

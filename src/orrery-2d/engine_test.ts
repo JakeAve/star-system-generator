@@ -251,3 +251,153 @@ Deno.test("orbitStyle: colors and width reach the canvas; unset and undefined ke
     dom.restore();
   }
 });
+
+/** Camera of the last world render, read back from the recorded transform. */
+function lastCamera(dom: ReturnType<typeof installFakeDom>) {
+  const [scale, , , , tx, ty] = dom.calls.findLast((c) =>
+    c.method === "setTransform" && c.args[0] !== 1
+  )!.args as number[];
+  return { scale, x: (800 / 2 - tx) / scale, y: (600 / 2 - ty) / scale };
+}
+
+Deno.test("setSystem swap: keeps camera, day, pause and time scale, and the loop runs once per frame", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const [removed, kept] = system.objects;
+    let frames = 0;
+    const orrery = createCanvasOrrery(dom.container, {
+      drawOverlay: () => frames++,
+    });
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    orrery.zoomBy(3);
+    dom.listeners.get("mousedown")!({ clientX: 400, clientY: 300 });
+    dom.listeners.get("mousemove")!({ clientX: 450, clientY: 330 });
+    dom.listeners.get("mouseup")!({ clientX: 450, clientY: 330 });
+    orrery.setElapsedDays(100);
+    orrery.pause();
+    orrery.setTimeScale(7);
+    dom.pumpFrame(16);
+    const before = lastCamera(dom);
+    assert(before.x !== 0 && before.y !== 0);
+    frames = 0;
+
+    orrery.setSystem({ ...system, objects: system.objects.slice(1) });
+    // Positions come from the current clock straight away, not next frame.
+    assertEquals(orrery.getObjectWorldPos(removed.id), null);
+    const pos = orrery.getObjectWorldPos(kept.id)!;
+    assert(Math.hypot(pos.x, pos.y) > 0);
+
+    dom.pumpFrame(32);
+    assertEquals(frames, 1); // 0: frame timestamp reset; 2: loop double-started
+    assertEquals(lastCamera(dom), before);
+    assertEquals(orrery.getCurrentDay(), 100); // still paused
+
+    orrery.resume();
+    dom.pumpFrame(132);
+    assertAlmostEquals(orrery.getCurrentDay(), 100 + 0.1 * 7);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem swap: highlight survives by id and drops ids that are gone", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(system);
+    orrery.setHighlight([system.objects[0].id, system.objects[1].id]);
+    dom.pumpFrame(0); // seeds lastTime only
+    let time = 0;
+    const rings = () => {
+      const from = dom.calls.length;
+      dom.pumpFrame(time += 16);
+      return dom.calls.slice(from).filter((c) =>
+        c.method === "stroke" && c.strokeStyle === "#7fdfff"
+      ).length;
+    };
+    assertEquals(rings(), 2);
+    orrery.setSystem({ ...system, objects: system.objects.slice(1) });
+    assertEquals(rings(), 1);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem swap: a lock set mid-fly tracks the surviving body; onLockBreak fires when every target is gone", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const target = system.objects[1];
+    let lockBreaks = 0;
+    const orrery = createCanvasOrrery(dom.container, {
+      onLockBreak: () => lockBreaks++,
+      drawOverlay: () => {},
+    });
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    orrery.focus([target.id], "lock");
+    orrery.setSystem({ ...system, objects: system.objects.slice(1) });
+    // Frame delta clamps at 0.1s, so the 1.5s fly needs 15+ frames.
+    for (let i = 1; i <= 20; i++) dom.pumpFrame(i * 100);
+    const cam = lastCamera(dom);
+    const pos = orrery.getObjectWorldPos(target.id)!;
+    assertAlmostEquals(cam.x, pos.x);
+    assertAlmostEquals(cam.y, pos.y);
+    assertEquals(lockBreaks, 0);
+
+    orrery.setSystem({ ...system, objects: [system.objects[0]] });
+    assertEquals(lockBreaks, 1);
+    dom.pumpFrame(2100); // an empty lock must not throw or move the camera
+    assertAlmostEquals(lastCamera(dom).x, cam.x);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem: null clears everything, and the next load fits the whole system again", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container, { drawOverlay: () => {} });
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const fitted = lastCamera(dom);
+    orrery.zoomBy(5);
+    orrery.pause();
+    orrery.setElapsedDays(50);
+
+    orrery.setSystem(null);
+    assertEquals(orrery.getCurrentDay(), 0);
+    assertEquals(orrery.getObjectWorldPos(system.star.id), null);
+    assertEquals(dom.calls.at(-1)!.method, "fillText");
+    const idle = dom.calls.length;
+    dom.pumpFrame(32);
+    assertEquals(dom.calls.length, idle); // loop stopped
+
+    orrery.setSystem(system); // same seed: the starfield must come back too
+    dom.pumpFrame(48);
+    const from = dom.calls.length;
+    dom.pumpFrame(64);
+    assertEquals(lastCamera(dom), fitted);
+    assert(orrery.getCurrentDay() > 0); // unpaused
+    const frame = dom.calls.slice(from);
+    const starfield = frame.slice(
+      0,
+      frame.findIndex((c) => c.method === "setTransform" && c.args[0] !== 1),
+    );
+    assertEquals(
+      starfield.filter((c) => c.method === "fillRect").length,
+      251, // background + 250 stars
+    );
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
