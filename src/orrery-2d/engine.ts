@@ -194,6 +194,28 @@ export interface CanvasOrreryHandle {
   dispose(): void;
 }
 
+/** Draw in pixels inside a draw hook. The hooks draw in AU, which suits rings
+ *  and cones but not text or glyphs that keep their size at every zoom. Inside
+ *  `draw` the origin is `posAu` and one unit is one CSS pixel: the engine
+ *  sizes the canvas to its container in CSS pixels and does not scale it by
+ *  `devicePixelRatio`. Pass `frame.pxPerAu` from the hook. The context is
+ *  saved before `draw` and restored after it, also when `draw` throws. */
+export function drawAtPx(
+  ctx: CanvasRenderingContext2D,
+  pxPerAu: number,
+  posAu: { x: number; y: number },
+  draw: () => void,
+): void {
+  ctx.save();
+  ctx.translate(posAu.x, posAu.y);
+  ctx.scale(1 / pxPerAu, 1 / pxPerAu);
+  try {
+    draw();
+  } finally {
+    ctx.restore();
+  }
+}
+
 export function createCanvasOrrery(
   container: HTMLElement,
   opts: CanvasOrreryOptions = {},

@@ -1,5 +1,5 @@
 import { assert, assertAlmostEquals, assertEquals } from "@std/assert";
-import { createCanvasOrrery, type PointerInfo } from "./engine.ts";
+import { createCanvasOrrery, drawAtPx, type PointerInfo } from "./engine.ts";
 import { type FakeDom, installFakeDom } from "./testing/fake-dom.ts";
 import type { RouteView } from "../view/route-view-model.ts";
 import { generateSolarSystem } from "../core/generator.ts";
@@ -1057,6 +1057,75 @@ Deno.test("animateTo: a body swap mid-animation does not cancel it", async () =>
     assertEquals(orrery.getCurrentDay(), 10);
     await p;
     orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("drawAtPx: in a hook, the origin lands at toCanvas(posAu) and 10 units are 10 px at two zooms", () => {
+  const dom = installFakeDom();
+  try {
+    const at = { x: 1.3, y: -0.7 };
+    let slice: typeof dom.calls = [];
+    const orrery = createCanvasOrrery(dom.container, {
+      drawOverlay: (ctx, frame) => {
+        // The hook's own matrix is the last setTransform and scale before it.
+        const hook = ["setTransform", "scale"].map((m) =>
+          dom.calls.findLast((c) => c.method === m)!
+        );
+        const from = dom.calls.length;
+        drawAtPx(ctx, frame.pxPerAu, at, () => {
+          slice = [...hook, ...dom.calls.slice(from)];
+        });
+      },
+    });
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    orrery.pause();
+    dom.pumpFrame(0);
+    // Off-centre, so a wrong origin cannot pass.
+    dom.listeners.get("mousedown")!({ clientX: 400, clientY: 300 });
+    dom.listeners.get("mousemove")!({ clientX: 470, clientY: 260 });
+    dom.listeners.get("mouseup")!({ clientX: 470, clientY: 260 });
+    const scales: number[] = [];
+    for (const zoom of [1, 3.5]) {
+      orrery.zoomBy(zoom);
+      dom.pumpFrame(16);
+      assertEquals(
+        slice.map((c) => c.method),
+        ["setTransform", "scale", "save", "translate", "scale"],
+      );
+      const [[a, , , d, e, f], [sx, sy], , [tx, ty], [px, py]] = slice.map(
+        (c) => c.args as number[],
+      );
+      // 10 units along x and y inside draw, in canvas px.
+      assertAlmostEquals(a * sx * px * 10, 10, 1e-9);
+      assertAlmostEquals(d * sy * py * 10, 10, 1e-9);
+      const want = orrery.toCanvas(at);
+      assertAlmostEquals(a * sx * tx + e, want.x, 1e-6);
+      assertAlmostEquals(d * sy * ty + f, want.y, 1e-6);
+      scales.push(a * sx);
+    }
+    assertAlmostEquals(scales[1], scales[0] * 3.5);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("drawAtPx: restores the context when draw throws", () => {
+  const dom = installFakeDom();
+  try {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    let thrown: unknown;
+    try {
+      drawAtPx(ctx, 50, { x: 1, y: 2 }, () => {
+        throw new Error("boom");
+      });
+    } catch (e) {
+      thrown = e;
+    }
+    assert(thrown instanceof Error && thrown.message === "boom");
+    assertEquals(dom.calls.at(-1)!.method, "restore");
   } finally {
     dom.restore();
   }
