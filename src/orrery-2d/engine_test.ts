@@ -521,6 +521,115 @@ Deno.test("setSystem swap: a lock set mid-fly tracks the surviving body; onLockB
   }
 });
 
+Deno.test("setSystem first load: keeps a day and pause set before it, and still fits the view", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const planet = system.objects.find((o) => o.moons.length > 0)!;
+    const taps: PointerInfo[] = [];
+    const plain = createCanvasOrrery(dom.container, { drawOverlay: () => {} });
+    plain.setSystem(system);
+    dom.pumpFrame(0);
+    dom.pumpFrame(16);
+    const fitted = lastCamera(dom);
+    plain.dispose();
+
+    const orrery = createCanvasOrrery(dom.container, {
+      drawOverlay: () => {},
+      onTap: (e) => taps.push(e),
+    });
+    orrery.setTime(180);
+    orrery.pause();
+    orrery.setSystem(system);
+    assertEquals(orrery.getCurrentDay(), 180);
+    dom.pumpFrame(0);
+    dom.pumpFrame(1000);
+    assertEquals(orrery.getCurrentDay(), 180); // still paused
+    assertEquals(lastCamera(dom), fitted);
+    // Drawn on day 180, not day 0: a tap where the ephemeris says hits it.
+    const au = posAu(orrery, system, planet.id);
+    const day0 = createEphemeris(system).at({ kind: "body", id: planet.id }, 0);
+    assert(Math.hypot(au.x - day0.x, au.y - day0.y) > 0.01);
+    const p = orrery.toCanvas(au);
+    dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
+    dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
+    assertEquals(taps.at(-1)!.hit, { kind: "body", id: planet.id });
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem first load: keeps a time scale and an animateTo snap made before it", async () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const scaled = createCanvasOrrery(dom.container);
+    scaled.setTimeScale(10);
+    scaled.setSystem(system);
+    dom.pumpFrame(0);
+    dom.pumpFrame(1000);
+    const tenX = scaled.getCurrentDay();
+    scaled.dispose();
+
+    const orrery = createCanvasOrrery(dom.container);
+    await orrery.animateTo(9, 1000); // no system: snaps and pauses
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    dom.pumpFrame(1000);
+    assertEquals(orrery.getCurrentDay(), 9);
+    orrery.resume();
+    dom.pumpFrame(2000);
+    assertAlmostEquals(tenX, (orrery.getCurrentDay() - 9) * 10, 1e-9);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem first load: with no calls before it, starts on day 0 and running", () => {
+  const dom = installFakeDom();
+  try {
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setSystem(generateSolarSystem({ seed: 1 }));
+    assertEquals(orrery.getCurrentDay(), 0);
+    dom.pumpFrame(0);
+    assertEquals(orrery.getCurrentDay(), 0);
+    dom.pumpFrame(1000);
+    assert(orrery.getCurrentDay() > 0);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+Deno.test("setSystem: null resets the clock; a day and pause set after it survive the next load", () => {
+  const dom = installFakeDom();
+  try {
+    const system = generateSolarSystem({ seed: 1 });
+    const orrery = createCanvasOrrery(dom.container);
+    orrery.setTime(180);
+    orrery.pause();
+    orrery.setSystem(null); // clears what was set before it
+    orrery.setSystem(system);
+    dom.pumpFrame(0);
+    assertEquals(orrery.getCurrentDay(), 0);
+    dom.pumpFrame(1000);
+    assert(orrery.getCurrentDay() > 0);
+
+    orrery.setSystem(null);
+    orrery.setTime(180);
+    orrery.pause();
+    orrery.setSystem(system);
+    dom.pumpFrame(2000);
+    dom.pumpFrame(3000);
+    assertEquals(orrery.getCurrentDay(), 180);
+    orrery.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
 Deno.test("setSystem: null clears everything, and the next load fits the whole system again", () => {
   const dom = installFakeDom();
   try {

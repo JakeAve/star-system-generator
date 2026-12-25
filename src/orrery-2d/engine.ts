@@ -130,8 +130,15 @@ export interface CanvasOrreryHandle {
    *  keeps camera, clock, pause, time scale, orbit style, routes, highlight
    *  and locks; highlight and lock ids that are gone are dropped. For a fresh
    *  start call `resetView()`, `setTime(0)`, `resume()`,
-   *  `setTimeScale(1)`, `setHighlight([])` and `setRoutes([])`. The first
-   *  load fits the whole system; `null` clears everything. */
+   *  `setTimeScale(1)`, `setHighlight([])` and `setRoutes([])`.
+   *
+   *  The first load fits the whole system and starts the frame loop. Like a
+   *  swap it leaves the clock alone: a day, pause, time scale or routes set
+   *  before it are kept, so `setTime(180); pause(); setSystem(system)` shows
+   *  day 180, paused. With none of those calls it starts on day 0, running.
+   *
+   *  `null` clears everything, the clock included: day 0, running, time scale
+   *  1. The next load counts as a first load again. */
   setSystem(system: SolarSystem | null): void;
   setTimeScale(scale: number): void;
   pause(): void;
@@ -167,7 +174,8 @@ export interface CanvasOrreryHandle {
    *
    *  Snaps to `day`, pauses and resolves at once when no system is loaded,
    *  when `day` is not after the current day, or when `durationMs` is not
-   *  above 0.
+   *  above 0. With no system loaded, the next `setSystem(system)` keeps that
+   *  day and stays paused.
    *
    *  Another `animateTo`, or `setTime`, `pause`, `resume`, `setSystem(null)`
    *  or `dispose`, cancels it: the clock stays where it had got to and the
@@ -903,8 +911,8 @@ export function createCanvasOrrery(
       swapBodies(system);
       return;
     }
-    clearScene();
     if (!system) {
+      clearScene();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
