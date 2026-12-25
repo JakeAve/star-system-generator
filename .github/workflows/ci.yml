@@ -1,3 +1,4 @@
+# Publish and Pages wait for this workflow by name. Renaming it stops releases.
 name: CI
 
 on:
@@ -6,18 +7,56 @@ on:
   pull_request:
   workflow_dispatch:
 
+# New pushes cancel a PR's old run. Each push to main gets its own group: a
+# shared one keeps only one waiting run, and a cancelled run never publishes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DENO_VERSION: v2.9.10
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.x
+          deno-version: ${{ env.DENO_VERSION }}
+      - run: deno task check
 
-      - name: Format, lint, and type-check
-        run: deno task check
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - run: deno task test
 
-      - name: Test
-        run: deno task test
+  # Finds what JSR would reject, such as exports without explicit types.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - run: deno publish --dry-run
+
+  # The only check main requires. List every other job in needs.
+  gate:
+    if: always() # a skipped check would count as passing
+    needs: [check, test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
