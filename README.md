@@ -122,6 +122,24 @@ Versions are never planned ahead. The full steps are in
 
 ---
 
+## Drawing on the 2D map
+
+`createCanvasOrrery` from `@jakeave/star-system-seeder/orrery-2d` takes two draw
+hooks, `drawUnderlay` (under the bodies) and `drawOverlay` (on top). Each is
+called every frame as `(ctx, frame)` with the context in heliocentric AU, the
+star at the origin, and `frame = { day, pxPerAu, width, height }`.
+
+AU suits rings and cones. For text and glyphs that keep their size at every
+zoom, use `drawAtPx(ctx, pxPerAu, posAu, draw)`: inside `draw` the origin is
+`posAu` and one unit is one CSS pixel.
+
+```ts
+drawOverlay: (ctx, frame) =>
+  drawAtPx(ctx, frame.pxPerAu, { x: 1, y: 0 }, () => {
+    ctx.fillText("1 AU", 8, 4);
+  }),
+```
+
 ## Pages
 
 | Page                 | Purpose                                                          |
