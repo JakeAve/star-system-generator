@@ -46,8 +46,8 @@ git show origin/main:deno.json | grep '"version"'
 If another PR merges first, `deno.json` conflicts or the number is taken. Merge
 `origin/main` and count again from the new version.
 
-Check that the package still publishes. This catches what the other checks
-don't, such as exported functions without explicit types:
+CI's `package` job checks that JSR would accept the package. To check before
+pushing:
 
 ```bash
 deno publish --dry-run --allow-dirty | tail -3   # expect "Success Dry run complete"
@@ -55,11 +55,12 @@ deno publish --dry-run --allow-dirty | tail -3   # expect "Success Dry run compl
 
 ## 3. Merge once CI is green
 
-`main` has no required checks and auto-merge is off, so GitHub will not stop you
-merging a red PR:
+`main` requires a PR, a green `gate` check and a branch that is up to date.
+Arming auto-merge approves the release, because the merge publishes:
 
 ```bash
-gh pr checks <n> --watch --fail-fast && gh pr merge <n> --squash
+gh pr merge <n> --squash --auto
+gh pr update-branch <n>   # if main moved; GitHub won't do this itself
 ```
 
 If something merged without its bump, open a PR with only the bump. This lists
