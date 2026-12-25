@@ -538,6 +538,14 @@ Deno.test("setSystem first load: keeps a day and pause set before it, and still 
       drawOverlay: () => {},
       onTap: (e) => taps.push(e),
     });
+    const at = (day: number) =>
+      createEphemeris(system).at({ kind: "body", id: planet.id }, day);
+    // A route through where the planet is on day 180, set before the load.
+    const w = { x: at(180).x * AU_SCALE, y: at(180).y * AU_SCALE };
+    const leg = { points: [{ x: w.x - 5, y: w.y }, { x: w.x + 5, y: w.y }] };
+    orrery.setRoutes([
+      { id: "r1", legs: [leg], nodes: [], ghosts: [] } as unknown as RouteView,
+    ]);
     orrery.setTime(180);
     orrery.pause();
     orrery.setSystem(system);
@@ -546,14 +554,18 @@ Deno.test("setSystem first load: keeps a day and pause set before it, and still 
     dom.pumpFrame(1000);
     assertEquals(orrery.getCurrentDay(), 180); // still paused
     assertEquals(lastCamera(dom), fitted);
-    // Drawn on day 180, not day 0: a tap where the ephemeris says hits it.
-    const au = posAu(orrery, system, planet.id);
-    const day0 = createEphemeris(system).at({ kind: "body", id: planet.id }, 0);
-    assert(Math.hypot(au.x - day0.x, au.y - day0.y) > 0.01);
-    const p = orrery.toCanvas(au);
-    dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
-    dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
-    assertEquals(taps.at(-1)!.hit, { kind: "body", id: planet.id });
+    const tap = (au: { x: number; y: number }) => {
+      const p = orrery.toCanvas(au);
+      dom.listeners.get("mousedown")!({ clientX: p.x, clientY: p.y });
+      dom.listeners.get("mouseup")!({ clientX: p.x, clientY: p.y });
+      return taps.at(-1)!.hit;
+    };
+    assertEquals(tap(at(180))?.kind, "route"); // the route survived
+    orrery.setRoutes([]);
+    // Drawn on day 180, not day 0: the planet is under a tap there only.
+    assertEquals(tap(at(180)), { kind: "body", id: planet.id });
+    const old = tap(at(0));
+    assert(!(old?.kind === "body" && old.id === planet.id));
     orrery.dispose();
   } finally {
     dom.restore();

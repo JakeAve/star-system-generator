@@ -868,12 +868,8 @@ export function createCanvasOrrery(
     ephemeris = null;
     starfield = [];
     highlightIds = new Set();
-    currentRoutes = [];
     hoveredRouteId = null;
-    elapsedDays = 0;
     lastTime = null;
-    paused = false;
-    timeScale = 1;
     flyState = null;
     lockedTargets = [];
     dragStart = null;
@@ -911,8 +907,13 @@ export function createCanvasOrrery(
       swapBodies(system);
       return;
     }
+    clearScene();
     if (!system) {
-      clearScene();
+      // Only `null` resets these; a first load keeps what was set before it.
+      currentRoutes = [];
+      elapsedDays = 0;
+      paused = false;
+      timeScale = 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
