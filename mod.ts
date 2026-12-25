@@ -1,6 +1,7 @@
 // @jakeave/star-seeder — main entry (core generator + config + kinematics + view-model)
 export {
   allObjects,
+  findObject,
   generateSolarSystem,
   knownObjects,
 } from "./src/core/generator.ts";
