@@ -11,6 +11,7 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
@@ -22,4 +23,20 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.ref }}
       - name: Publish package
-        run: npx jsr publish
+        run: npx --yes jsr@0.16.1 publish
+
+      # Publishing also passes when it skips a version, so ask JSR.
+      - name: Confirm the version is on JSR
+        run: |
+          name=$(jq -r .name deno.json)
+          version=$(jq -r .version deno.json)
+          for _ in $(seq 12); do
+            if curl -fsS "https://jsr.io/$name/meta.json" |
+              jq -e --arg v "$version" '.versions[$v]' > /dev/null; then
+              echo "Live: https://jsr.io/$name@$version"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::JSR does not list $name@$version"
+          exit 1

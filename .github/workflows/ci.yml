@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # The label types re-run the version check when no-release is added.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 # New pushes cancel a PR's old run. Each push to main gets its own group: a
@@ -51,10 +53,27 @@ jobs:
           deno-version: ${{ env.DENO_VERSION }}
       - run: deno publish --dry-run
 
+  # Merging without a bump releases nothing, and nothing else would say so.
+  version:
+    if: >-
+      github.event_name == 'pull_request' &&
+      !contains(github.event.pull_request.labels.*.name, 'no-release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A PR is checked out as a merge commit, so HEAD^1 is the tip of main.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: ${{ env.DENO_VERSION }}
+      - run: deno run --allow-run=git scripts/version_check.ts HEAD^1
+
   # The only check main requires. List every other job in needs.
   gate:
-    if: always() # a skipped check would count as passing
-    needs: [check, test, package]
+    if: always() # a skipped gate would count as passing
+    needs: [check, test, package, version]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
