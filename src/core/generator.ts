@@ -1184,6 +1184,14 @@ export function allObjects(system: SolarSystem): CelestialObject[] {
   return [system.star, ...system.objects.flatMap((obj) => [obj, ...obj.moons])];
 }
 
+/** The star, planet, moon or minor body with that id, or `undefined`. */
+export function findObject(
+  system: SolarSystem,
+  id: string,
+): CelestialObject | undefined {
+  return allObjects(system).find((o) => o.id === id);
+}
+
 export function knownObjects(system: SolarSystem): CelestialObject[] {
   return allObjects(system).filter((o) => o.knownAtStart);
 }

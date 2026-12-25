@@ -24,6 +24,10 @@ export interface Ephemeris {
    *  at simulation day `day`. Throws for an unknown body id, and for a
    *  Lagrange point of the star. */
   at(place: Place, day: number): { x: number; y: number };
+  /** {@link Ephemeris.at}, but `null` when `place` names a body the system
+   *  does not have. Anything else `at` throws for (a Lagrange point of the
+   *  star) still throws. */
+  tryAt(place: Place, day: number): { x: number; y: number } | null;
 }
 
 const SECONDS_PER_DAY = 86_400;
@@ -73,51 +77,57 @@ export function createEphemeris(system: SolarSystem): Ephemeris {
     return { x: p.x + own.x, y: p.y + own.y };
   }
 
-  return {
-    at(place, day) {
-      switch (place.kind) {
-        case "body":
-          return bodyAt(entryOf(place.id), day);
-        case "orbit": {
-          const entry = entryOf(place.bodyId);
-          const anchor = bodyAt(entry, day);
-          if (place.orbitRadiusAu === 0) return anchor;
-          const period = orbitPeriodDays(
-            centralMu(entry.obj),
-            place.orbitRadiusAu,
-          );
-          const theta = 2 * Math.PI *
-            (((place.phase0 + day / period) % 1 + 1) % 1);
-          return {
-            x: anchor.x + place.orbitRadiusAu * Math.cos(theta),
-            y: anchor.y + place.orbitRadiusAu * Math.sin(theta),
-          };
-        }
-        case "lagrange": {
-          const entry = entryOf(place.bodyId);
-          const key = `${place.point}:${place.bodyId}`;
-          let orbit = lagrangeOrbits.get(key);
-          if (!orbit) {
-            const o = lagrangeOrbit(
-              entry.obj,
-              entry.parent?.obj ?? system.star,
-              place.point,
-            );
-            orbit = {
-              ...o,
-              orbitRadius: o.orbitRadiusAu,
-              orbitPeriod: o.orbitPeriodDays,
-            };
-            lagrangeOrbits.set(key, orbit);
-          }
-          // The L-point orbits what its body orbits: a moon's are
-          // planet-relative, so add the planet to make them heliocentric.
-          const s = positionOnOrbit(orbit, day);
-          if (!entry.parent) return s;
-          const p = bodyAt(entry.parent, day);
-          return { x: p.x + s.x, y: p.y + s.y };
-        }
+  function at(place: Place, day: number): { x: number; y: number } {
+    switch (place.kind) {
+      case "body":
+        return bodyAt(entryOf(place.id), day);
+      case "orbit": {
+        const entry = entryOf(place.bodyId);
+        const anchor = bodyAt(entry, day);
+        if (place.orbitRadiusAu === 0) return anchor;
+        const period = orbitPeriodDays(
+          centralMu(entry.obj),
+          place.orbitRadiusAu,
+        );
+        const theta = 2 * Math.PI *
+          (((place.phase0 + day / period) % 1 + 1) % 1);
+        return {
+          x: anchor.x + place.orbitRadiusAu * Math.cos(theta),
+          y: anchor.y + place.orbitRadiusAu * Math.sin(theta),
+        };
       }
+      case "lagrange": {
+        const entry = entryOf(place.bodyId);
+        const key = `${place.point}:${place.bodyId}`;
+        let orbit = lagrangeOrbits.get(key);
+        if (!orbit) {
+          const o = lagrangeOrbit(
+            entry.obj,
+            entry.parent?.obj ?? system.star,
+            place.point,
+          );
+          orbit = {
+            ...o,
+            orbitRadius: o.orbitRadiusAu,
+            orbitPeriod: o.orbitPeriodDays,
+          };
+          lagrangeOrbits.set(key, orbit);
+        }
+        // The L-point orbits what its body orbits: a moon's are
+        // planet-relative, so add the planet to make them heliocentric.
+        const s = positionOnOrbit(orbit, day);
+        if (!entry.parent) return s;
+        const p = bodyAt(entry.parent, day);
+        return { x: p.x + s.x, y: p.y + s.y };
+      }
+    }
+  }
+
+  return {
+    at,
+    tryAt(place, day) {
+      const id = place.kind === "body" ? place.id : place.bodyId;
+      return index.has(id) ? at(place, day) : null;
     },
   };
 }

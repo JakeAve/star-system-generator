@@ -1,4 +1,9 @@
-import { assert, assertAlmostEquals, assertThrows } from "@std/assert";
+import {
+  assert,
+  assertAlmostEquals,
+  assertEquals,
+  assertThrows,
+} from "@std/assert";
 import { createEphemeris, type Place } from "./ephemeris.ts";
 import { lagrangePointStates } from "./index.ts";
 import { computeOrbit } from "../orbit/index.ts";
@@ -156,6 +161,40 @@ Deno.test("unknown body throws for every kind; the star has no Lagrange points",
   }
   assertThrows(
     () => eph.at({ kind: "lagrange", bodyId: system.star.id, point: "L1" }, 0),
+    Error,
+    "no Lagrange points",
+  );
+});
+
+Deno.test("tryAt: equals at for every place kind on a known star, planet and moon", () => {
+  const moon = planet.moons[0];
+  const places: Place[] = [
+    body(system.star.id),
+    body(planet.id),
+    body(moon.id),
+    { kind: "orbit", bodyId: system.star.id, orbitRadiusAu: 0.5, phase0: 0.2 },
+    { kind: "orbit", bodyId: planet.id, orbitRadiusAu: 0.01, phase0: 0.7 },
+    { kind: "orbit", bodyId: moon.id, orbitRadiusAu: 0.0001, phase0: 0 },
+    { kind: "lagrange", bodyId: planet.id, point: "L4" },
+    { kind: "lagrange", bodyId: moon.id, point: "L1" },
+  ];
+  for (const place of places) {
+    for (const day of [0, 123.4]) {
+      assertEquals(eph.tryAt(place, day), eph.at(place, day));
+    }
+  }
+});
+
+Deno.test("tryAt: null for an unknown body in every kind; a star's Lagrange point still throws", () => {
+  const places: Place[] = [
+    { kind: "body", id: "nope" },
+    { kind: "orbit", bodyId: "nope", orbitRadiusAu: 1, phase0: 0 },
+    { kind: "lagrange", bodyId: "nope", point: "L4" },
+  ];
+  for (const place of places) assertEquals(eph.tryAt(place, 0), null);
+  assertThrows(
+    () =>
+      eph.tryAt({ kind: "lagrange", bodyId: system.star.id, point: "L1" }, 0),
     Error,
     "no Lagrange points",
   );

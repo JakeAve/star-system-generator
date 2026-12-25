@@ -1,6 +1,6 @@
 // system-seeder-2/generator_test.ts
 
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertStrictEquals } from "@std/assert";
 import { RNG } from "./rng.ts";
 import {
   assembleBaseSequence,
@@ -419,6 +419,7 @@ Deno.test("generateDeposits: waterBonus increases water occurrence", () => {
 
 import {
   allObjects,
+  findObject,
   generateSolarSystem,
   knownObjects,
   makeTerrestrial,
@@ -706,6 +707,20 @@ Deno.test("generateSolarSystem: star gets obj_1 (first nextId call)", () => {
 Deno.test("allObjects: star is first element", () => {
   const system = generateSolarSystem({ seed: 42 });
   assertEquals(allObjects(system)[0], system.star);
+});
+
+Deno.test("findObject: finds the star, a planet and a moon by id; undefined for an unknown id", () => {
+  const system = generateSolarSystem({ seed: 1 });
+  const planet = system.objects.find((o) => o.moons.length > 0)!;
+  const moon = planet.moons[0];
+  assertStrictEquals(findObject(system, system.star.id), system.star);
+  assertStrictEquals(findObject(system, planet.id), planet);
+  assertStrictEquals(findObject(system, moon.id), moon);
+  assertEquals(findObject(system, "nope"), undefined);
+  // No cast needed to read a found object, the star included.
+  const star = findObject(system, system.star.id);
+  assertEquals(star?.name, system.star.name);
+  assertEquals(star?.type, ObjectType.Star);
 });
 
 Deno.test("allObjects: count includes star", () => {
