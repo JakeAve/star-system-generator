@@ -34,6 +34,16 @@ Below 1.0, a caret range treats a minor as breaking (`^0.23.0` takes 0.23.1, not
 0.24.0), which is why breaking changes are a minor for now. Going to 1.0.0 is
 the one version decision that is Jake's.
 
+CI's `version` job fails a PR that changes `mod.ts`, `src/` (tests aside) or the
+`exports` and `imports` in `deno.json` without a higher version. If users really
+get nothing different, such as a comment edit, label the PR:
+
+```bash
+gh pr edit <n> --add-label no-release
+```
+
+The job can't tell whether the bump is the right size. That is still this table.
+
 ## 2. Bump in the same PR
 
 Edit `version` in `deno.json`, counting from the version on `origin/main`:
@@ -73,16 +83,15 @@ git log --oneline "$last"..origin/main
 
 ## 4. Confirm it is live
 
-A green Publish run is not proof: it is also green when it skips. Ask JSR. CI
-and Publish take about two minutes after the merge.
+The Publish run passes only once JSR lists the version in `deno.json`. CI and
+Publish take about two minutes after the merge.
 
 ```bash
-v=<version>
-for i in $(seq 30); do
-  curl -s https://jsr.io/@jakeave/star-system-seeder/meta.json | grep -q "\"$v\"" && echo "live: $v" && break
-  sleep 10
-done
+gh run list --workflow publish.yml --limit 1 --json databaseId,headSha,status,conclusion
+gh run watch <id> --exit-status
 ```
+
+Check that `headSha` is your merge commit, not an earlier run.
 
 Report the version with its link, `https://jsr.io/@jakeave/star-system-seeder@<version>`.
 
@@ -103,6 +112,8 @@ gh run view <id> --log-failed
 - **CI failed:** Publish was skipped. Fix `main` through a PR; the version is
   still unused, so keep it.
 - **Publish failed on a network or JSR error:** `gh run rerun <id> --failed`.
+- **"JSR does not list" the version:** JSR may only be slow. Check the package
+  page, then rerun as above.
 - **Publish rejected the package:** fix it through a PR and keep the version.
 - **No Publish run:** `gh workflow run publish.yml` publishes the tip of `main`
   without waiting for CI, so check that CI passed on that commit first.

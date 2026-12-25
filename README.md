@@ -116,8 +116,9 @@ JSR. Merging a new `version` in `deno.json` to `main` publishes it, through
 alone publish nothing.
 
 Each pull request that changes what users get includes its own version bump:
-patch for a fix, minor for a feature or, while below 1.0, a breaking change.
-Versions are never planned ahead. The full steps are in
+patch for a fix, minor for a feature or, while below 1.0, a breaking change. CI
+fails one that changes the package without a bump, unless it is labeled
+`no-release`. Versions are never planned ahead. The full steps are in
 [`.claude/skills/publish/SKILL.md`](.claude/skills/publish/SKILL.md).
 
 ---
